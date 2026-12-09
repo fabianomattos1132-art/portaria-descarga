@@ -1,0 +1,262 @@
+'use strict';
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const webpush = require('web-push');
+const QRCode = require('qrcode');
+
+const PORT = process.env.PORT || 3000;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const NTFY_TOPIC = process.env.NTFY_TOPIC || '';
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+
+if (!ADMIN_PASSWORD) {
+  console.error('ERRO: defina a variável ADMIN_PASSWORD (a senha do painel do faturamento).');
+  process.exit(1);
+}
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+/* ---------- Banco de dados simples em arquivo ---------- */
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+let db = { chegadas: [], subs: [] };
+try { db = Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); } catch { /* primeiro uso */ }
+
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db));
+      fs.renameSync(DB_FILE + '.tmp', DB_FILE);
+    } catch (e) { console.error('Falha ao salvar:', e.message); }
+  }, 200);
+}
+function prune() {
+  const limite = Date.now() - 30 * 24 * 3600 * 1000;
+  db.chegadas = db.chegadas.filter(c => new Date(c.chegadaEm).getTime() > limite);
+}
+prune();
+
+/* ---------- Chaves de notificação push ---------- */
+let vapid = null;
+if (process.env.VAPID_PUBLIC && process.env.VAPID_PRIVATE) {
+  vapid = { publicKey: process.env.VAPID_PUBLIC, privateKey: process.env.VAPID_PRIVATE };
+} else {
+  const VF = path.join(DATA_DIR, 'vapid.json');
+  try { vapid = JSON.parse(fs.readFileSync(VF, 'utf8')); } catch {
+    vapid = webpush.generateVAPIDKeys();
+    fs.writeFileSync(VF, JSON.stringify(vapid));
+    console.log('Chaves de notificação geradas. Para não perdê-las em hospedagens com disco temporário, defina:');
+    console.log('VAPID_PUBLIC=' + vapid.publicKey);
+    console.log('VAPID_PRIVATE=' + vapid.privateKey);
+  }
+}
+webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:faturamento@example.com', vapid.publicKey, vapid.privateKey);
+
+/* ---------- Login do painel ---------- */
+const SECRET = crypto.createHash('sha256').update('portaria:' + ADMIN_PASSWORD + ':' + vapid.privateKey).digest();
+const ADMIN_TOKEN = crypto.createHmac('sha256', SECRET).update('admin').digest('hex');
+
+function safeEq(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+function getCookie(req, name) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return '';
+}
+function requireAdmin(req, res, next) {
+  if (safeEq(getCookie(req, 'adm'), ADMIN_TOKEN)) return next();
+  res.status(401).json({ erro: 'nao_autorizado' });
+}
+
+/* limitador simples por IP */
+function limiter(max, janelaMs) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const ip = req.ip;
+    const agora = Date.now();
+    const h = (hits.get(ip) || []).filter(t => agora - t < janelaMs);
+    if (h.length >= max) return res.status(429).json({ erro: 'Muitas tentativas. Aguarde um pouco.' });
+    h.push(agora);
+    hits.set(ip, h);
+    next();
+  };
+}
+
+/* ---------- Tempo real (SSE) e notificações ---------- */
+const clients = new Set();
+function broadcast(evento, dados) {
+  const msg = `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
+  for (const r of clients) r.write(msg);
+}
+setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 25000);
+
+async function notificar({ titulo, corpo, tag, prioridade }) {
+  const payload = JSON.stringify({ title: titulo, body: corpo, tag, url: '/admin' });
+  const mortas = [];
+  await Promise.all(db.subs.map(async (s) => {
+    try { await webpush.sendNotification(s, payload, { TTL: 3600, urgency: 'high' }); }
+    catch (e) { if (e.statusCode === 404 || e.statusCode === 410) mortas.push(s.endpoint); }
+  }));
+  if (mortas.length) { db.subs = db.subs.filter(s => !mortas.includes(s.endpoint)); save(); }
+
+  if (NTFY_TOPIC) {
+    try {
+      await fetch('https://ntfy.sh/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: NTFY_TOPIC, title: titulo, message: corpo, priority: prioridade || 4, tags: ['truck'] })
+      });
+    } catch (e) { console.error('ntfy falhou:', e.message); }
+  }
+}
+
+/* ---------- App ---------- */
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '20kb' }));
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+
+const limpar = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
+const visaoPublica = c => ({ id: c.id, status: c.status, chegadaEm: c.chegadaEm, motorista: c.motorista, placa: c.placa });
+
+/* Motorista: cadastra a chegada */
+app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
+  const b = req.body || {};
+  const fornecedor = limpar(b.fornecedor, 80);
+  const motorista = limpar(b.motorista, 80);
+  const telefone = String(b.telefone || '').replace(/\D/g, '');
+  const placa = String(b.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (fornecedor.length < 2) return res.status(400).json({ erro: 'Informe o fornecedor.' });
+  if (motorista.length < 3) return res.status(400).json({ erro: 'Informe o nome do motorista.' });
+  if (telefone.length < 10 || telefone.length > 11) return res.status(400).json({ erro: 'Telefone inválido. Use DDD + número.' });
+  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) return res.status(400).json({ erro: 'Placa inválida. Exemplo: ABC1D23 ou ABC1234.' });
+
+  // evita cadastro duplicado da mesma placa enquanto ainda está na fila
+  const existente = db.chegadas.find(c => c.placa === placa && (c.status === 'aguardando' || c.status === 'descarregando')
+    && Date.now() - new Date(c.chegadaEm).getTime() < 12 * 3600 * 1000);
+  if (existente) return res.json(visaoPublica(existente));
+
+  const c = {
+    id: crypto.randomBytes(12).toString('hex'),
+    fornecedor, motorista, telefone, placa,
+    chegadaEm: new Date().toISOString(),   // data e hora automáticas, definidas pelo servidor
+    status: 'aguardando'
+  };
+  db.chegadas.push(c);
+  prune();
+  save();
+  broadcast('chegada', c);
+  notificar({
+    titulo: '🚚 Motorista na guarita',
+    corpo: `${motorista} — ${fornecedor}\nPlaca ${placa}`,
+    tag: 'chegada-' + c.id
+  });
+  res.json(visaoPublica(c));
+});
+
+/* Motorista: consulta o próprio status */
+app.get('/api/chegadas/:id', (req, res) => {
+  const c = db.chegadas.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
+  res.json(visaoPublica(c));
+});
+
+/* Motorista: desistiu de esperar */
+app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) => {
+  const c = db.chegadas.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
+  if (c.status === 'aguardando') {
+    c.status = 'desistiu';
+    c.desistiuEm = new Date().toISOString();
+    save();
+    broadcast('atualizacao', c);
+    notificar({
+      titulo: '⚠️ Motorista foi embora',
+      corpo: `${c.motorista} (${c.fornecedor}, placa ${c.placa}) não esperou descarregar e saiu do supermercado.`,
+      tag: 'saida-' + c.id,
+      prioridade: 5
+    });
+  }
+  res.json(visaoPublica(c));
+});
+
+/* Faturamento */
+app.post('/api/login', limiter(10, 15 * 60 * 1000), (req, res) => {
+  const senha = (req.body && req.body.senha) || '';
+  if (!safeEq(senha, ADMIN_PASSWORD)) return res.status(401).json({ erro: 'Senha incorreta.' });
+  const seguro = req.secure ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `adm=${ADMIN_TOKEN}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 90}${seguro}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/logout', (req, res) => {
+  res.setHeader('Set-Cookie', 'adm=; HttpOnly; Path=/; Max-Age=0');
+  res.json({ ok: true });
+});
+
+app.get('/api/chegadas', requireAdmin, (req, res) => {
+  const limite = Date.now() - 7 * 24 * 3600 * 1000;
+  const lista = db.chegadas
+    .filter(c => new Date(c.chegadaEm).getTime() > limite)
+    .sort((a, b) => b.chegadaEm.localeCompare(a.chegadaEm));
+  res.json(lista);
+});
+
+app.post('/api/chegadas/:id/status', requireAdmin, (req, res) => {
+  const c = db.chegadas.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
+  const novo = req.body && req.body.status;
+  if (!['descarregando', 'finalizado'].includes(novo)) return res.status(400).json({ erro: 'status_invalido' });
+  if (c.status === 'desistiu') return res.status(409).json({ erro: 'O motorista já foi embora.' });
+  c.status = novo;
+  c[novo === 'descarregando' ? 'liberadoEm' : 'finalizadoEm'] = new Date().toISOString();
+  save();
+  broadcast('atualizacao', c);
+  res.json(c);
+});
+
+app.get('/api/events', requireAdmin, (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 3000\n\n');
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+});
+
+app.get('/api/push/key', requireAdmin, (req, res) => res.json({ key: vapid.publicKey }));
+
+app.post('/api/push/subscribe', requireAdmin, (req, res) => {
+  const s = req.body;
+  if (!s || !s.endpoint || !s.keys) return res.status(400).json({ erro: 'inscricao_invalida' });
+  db.subs = db.subs.filter(x => x.endpoint !== s.endpoint);
+  db.subs.push(s);
+  save();
+  res.json({ ok: true, aparelhos: db.subs.length });
+});
+
+app.post('/api/push/teste', requireAdmin, async (req, res) => {
+  await notificar({ titulo: '✅ Teste de notificação', corpo: 'Está funcionando neste aparelho.', tag: 'teste' });
+  res.json({ ok: true });
+});
+
+/* QR Code que o motorista escaneia */
+app.get('/api/qr', requireAdmin, async (req, res) => {
+  const url = PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
+  const svg = await QRCode.toString(url + '/', { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  res.json({ url: url + '/', svg });
+});
+
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+
+app.listen(PORT, () => console.log(`Portaria rodando na porta ${PORT}`));
