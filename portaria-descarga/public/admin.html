@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="/manifest-admin.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Portaria — Faturamento</title>
+<style>
+  :root{--verde:#14532d;--verde2:#166534;--borda:#e5e7eb;--texto:#111827;--cinza:#6b7280;--erro:#b91c1c;--ambar:#b45309}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f6;color:var(--texto)}
+  header{background:var(--verde);color:#fff;padding:14px 16px;padding-top:max(14px,env(safe-area-inset-top));display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  header h1{margin:0;font-size:1.15rem;flex:1}
+  .pill{font-size:.78rem;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.18)}
+  .pill.on{background:#22c55e;color:#052e16}
+  main{max-width:900px;margin:0 auto;padding:14px}
+  h2{font-size:1rem;margin:22px 0 10px;color:#374151;text-transform:uppercase;letter-spacing:.04em}
+  .barra{display:flex;gap:8px;flex-wrap:wrap}
+  button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 14px;cursor:pointer}
+  .btn{background:var(--verde2);color:#fff}
+  .btn.sec{background:#fff;color:var(--texto);border:1.5px solid #d1d5db}
+  .btn.perigo{background:#fff;color:var(--erro);border:1.5px solid var(--erro)}
+  .btn:disabled{opacity:.5}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.08);border-left:6px solid #9ca3af}
+  .card.aguardando{border-left-color:#f59e0b;animation:pulsa 1.6s ease-in-out infinite}
+  .card.descarregando{border-left-color:#3b82f6}
+  .card.finalizado{border-left-color:#22c55e}
+  .card.desistiu{border-left-color:#dc2626;background:#fef2f2}
+  @keyframes pulsa{50%{box-shadow:0 0 0 4px rgba(245,158,11,.35)}}
+  .topo{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+  .topo h3{margin:0;font-size:1.1rem}
+  .tag{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .t-aguardando{background:#fef3c7;color:#92400e}
+  .t-descarregando{background:#dbeafe;color:#1e40af}
+  .t-finalizado{background:#dcfce7;color:#166534}
+  .t-desistiu{background:#fee2e2;color:#991b1b}
+  .info{margin:8px 0;line-height:1.6;font-size:.95rem}
+  .info b{color:#374151}
+  .placa{font-weight:800;letter-spacing:.1em;background:#f3f4f6;padding:1px 8px;border-radius:6px}
+  .acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  a.link{color:var(--verde2);font-weight:600}
+  .vazio{color:var(--cinza);text-align:center;padding:24px}
+  .painel{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .qrbox{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .qrbox svg{width:200px;height:200px;background:#fff}
+  .dica{font-size:.85rem;color:var(--cinza);margin-top:8px}
+  /* login */
+  #login{max-width:360px;margin:12vh auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+  #login input{width:100%;font-size:1.1rem;padding:14px;border:1.5px solid #d1d5db;border-radius:10px;margin:10px 0}
+  #login .erro{color:var(--erro);min-height:1.3em}
+  .oculto{display:none!important}
+  /* cartaz para imprimir */
+  #cartaz{display:none}
+  @media print{
+    body{background:#fff}
+    body>*:not(#cartaz){display:none!important}
+    #cartaz{display:block;text-align:center;padding:30px;font-family:system-ui,sans-serif}
+    #cartaz h1{font-size:44px;margin:0 0 6px}
+    #cartaz p{font-size:26px;margin:6px 0}
+    #cartaz svg{width:520px;height:520px;margin:20px auto;display:block}
+  }
+</style>
+</head>
+<body>
+
+<div id="login" class="oculto">
+  <h2 style="margin:0;text-transform:none;font-size:1.3rem">🔒 Painel do faturamento</h2>
+  <form id="form-login">
+    <input id="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
+    <div class="erro" id="erro-login"></div>
+    <button class="btn" style="width:100%" type="submit">Entrar</button>
+  </form>
+</div>
+
+<div id="app" class="oculto">
+  <header>
+    <h1>🚚 Portaria — chegadas</h1>
+    <span class="pill" id="pill-live">conectando...</span>
+    <span class="pill" id="pill-notif">avisos desligados</span>
+  </header>
+  <main>
+    <div class="barra">
+      <button class="btn" id="btn-ativar">🔔 Ativar avisos neste aparelho</button>
+      <button class="btn sec" id="btn-teste">Testar aviso</button>
+      <button class="btn sec" id="btn-som">🔊 Som: ligado</button>
+    </div>
+    <p class="dica" id="dica-ativar">Ative em cada aparelho (PC e celular) para receber o aviso mesmo com o painel fechado.</p>
+
+    <h2>Aguardando / em descarga</h2>
+    <div id="lista-ativos"></div>
+
+    <h2>Histórico (últimos 7 dias)</h2>
+    <div id="lista-hist"></div>
+
+    <h2>QR Code da guarita</h2>
+    <div class="painel">
+      <div class="qrbox">
+        <div id="qr"></div>
+        <div>
+          <p style="margin:0 0 8px">O motorista escaneia este código e já abre o formulário.</p>
+          <p class="info" style="margin:0"><b>Endereço:</b> <span id="url-motorista"></span></p>
+          <div class="acoes"><button class="btn" id="btn-imprimir">🖨️ Imprimir cartaz</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="dica"><a class="link" href="#" id="btn-sair">Sair do painel</a></p>
+  </main>
+</div>
+
+<div id="cartaz">
+  <h1>Chegou para entregar?</h1>
+  <p>Escaneie o QR Code e preencha seus dados</p>
+  <div id="cartaz-qr"></div>
+  <p>Aguarde no veículo. O recebimento será avisado.</p>
+</div>
+
+<script>
+(function(){
+  var TZ = 'America/Sao_Paulo';
+  var $ = function(id){ return document.getElementById(id); };
+  var lista = [];
+  var somLigado = true;
+  var audioCtx = null;
+  var tituloBase = document.title;
+  var sse = null;
+
+  function fmt(iso){ var d=new Date(iso); return d.toLocaleDateString('pt-BR',{timeZone:TZ})+' '+d.toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
+  function hora(iso){ return new Date(iso).toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
+  function decorrido(iso){
+    var m = Math.max(0, Math.floor((Date.now()-new Date(iso).getTime())/60000));
+    if (m < 1) return 'agora há pouco';
+    if (m < 60) return 'há '+m+' min';
+    return 'há '+Math.floor(m/60)+'h'+(m%60?(' '+(m%60)+'min'):'');
+  }
+  function fmtTel(t){ return t.length===11 ? '('+t.slice(0,2)+') '+t.slice(2,7)+'-'+t.slice(7) : '('+t.slice(0,2)+') '+t.slice(2,6)+'-'+t.slice(6); }
+  var ROTULO = { aguardando:'Aguardando', descarregando:'Descarregando', finalizado:'Finalizado', desistiu:'Foi embora' };
+
+  /* ---- API ---- */
+  function api(url, opts){
+    opts = opts || {};
+    opts.credentials = 'same-origin';
+    if (opts.body && typeof opts.body !== 'string') { opts.body = JSON.stringify(opts.body); opts.headers = {'Content-Type':'application/json'}; }
+    return fetch(url, opts).then(function(r){
+      if (r.status === 401) { mostrarLogin(); throw new Error('401'); }
+      return r.json().then(function(j){ if (!r.ok) throw new Error(j.erro || 'erro'); return j; });
+    });
+  }
+
+  /* ---- Login ---- */
+  function mostrarLogin(){ $('app').classList.add('oculto'); $('login').classList.remove('oculto'); if (sse) { sse.close(); sse = null; } }
+  $('form-login').addEventListener('submit', function(e){
+    e.preventDefault(); $('erro-login').textContent='';
+    fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({senha:$('senha').value})})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'Erro'); }); })
+      .then(iniciar).catch(function(err){ $('erro-login').textContent = err.message; });
+  });
+  $('btn-sair').addEventListener('click', function(e){ e.preventDefault(); fetch('/api/logout',{method:'POST',credentials:'same-origin'}).then(function(){ location.reload(); }); });
+
+  /* ---- Render ---- */
+  function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+  function linha(rot, val){ var d=el('div'); var b=el('b',null,rot+': '); d.appendChild(b); if (val instanceof Node) d.appendChild(val); else d.appendChild(document.createTextNode(val)); return d; }
+
+  function setStatus(id, status){
+    api('/api/chegadas/'+id+'/status',{method:'POST',body:{status:status}}).catch(function(e){ alert(e.message); carregar(); });
+  }
+
+  function card(c){
+    var d = el('div','card '+c.status);
+    var topo = el('div','topo');
+    topo.appendChild(el('h3',null,c.motorista));
+    topo.appendChild(el('span','tag t-'+c.status, ROTULO[c.status]));
+    d.appendChild(topo);
+    var info = el('div','info');
+    info.appendChild(linha('Fornecedor', c.fornecedor));
+    var pl = el('span','placa',c.placa);
+    info.appendChild(linha('Placa', pl));
+    var a = el('a','link',fmtTel(c.telefone)); a.href='tel:+55'+c.telefone;
+    var w = el('a','link','WhatsApp'); w.href='https://wa.me/55'+c.telefone; w.target='_blank'; w.rel='noopener';
+    var tel = el('span'); tel.appendChild(a); tel.appendChild(document.createTextNode('  ·  ')); tel.appendChild(w);
+    info.appendChild(linha('Telefone', tel));
+    var quando = fmt(c.chegadaEm);
+    if (c.status === 'aguardando') quando += '  ('+decorrido(c.chegadaEm)+')';
+    info.appendChild(linha('Chegada', quando));
+    if (c.status === 'desistiu' && c.desistiuEm) info.appendChild(linha('Foi embora às', hora(c.desistiuEm)+' — não esperou descarregar'));
+    if (c.liberadoEm && c.status !== 'aguardando' && c.status !== 'desistiu') info.appendChild(linha('Liberado às', hora(c.liberadoEm)));
+    if (c.finalizadoEm) info.appendChild(linha('Finalizado às', hora(c.finalizadoEm)));
+    d.appendChild(info);
+    var acoes = el('div','acoes');
+    if (c.status === 'aguardando') {
+      var b1 = el('button','btn','Liberar para descarga'); b1.onclick=function(){ setStatus(c.id,'descarregando'); }; acoes.appendChild(b1);
+    }
+    if (c.status === 'aguardando' || c.status === 'descarregando') {
+      var b2 = el('button','btn sec','Finalizar recebimento'); b2.onclick=function(){ setStatus(c.id,'finalizado'); }; acoes.appendChild(b2);
+    }
+    if (acoes.children.length) d.appendChild(acoes);
+    return d;
+  }
+
+  function render(){
+    var ativos = lista.filter(function(c){ return c.status==='aguardando'||c.status==='descarregando'; }).sort(function(a,b){ return a.chegadaEm.localeCompare(b.chegadaEm); });
+    var hist = lista.filter(function(c){ return !(c.status==='aguardando'||c.status==='descarregando'); });
+    var la = $('lista-ativos'), lh = $('lista-hist');
+    la.textContent=''; lh.textContent='';
+    if (!ativos.length) la.appendChild(el('div','vazio','Nenhum motorista aguardando.'));
+    ativos.forEach(function(c){ la.appendChild(card(c)); });
+    if (!hist.length) lh.appendChild(el('div','vazio','Sem registros ainda.'));
+    hist.forEach(function(c){ lh.appendChild(card(c)); });
+    var esperando = lista.filter(function(c){ return c.status==='aguardando'; }).length;
+    document.title = (esperando ? '('+esperando+') ' : '') + tituloBase;
+  }
+
+  function carregar(){ return api('/api/chegadas').then(function(l){ lista = l; render(); }); }
+  setInterval(function(){ if (!$('app').classList.contains('oculto')) render(); }, 30000);
+
+  /* ---- Som ---- */
+  function prepararAudio(){
+    try { audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); if (audioCtx.state==='suspended') audioCtx.resume(); } catch(e){}
+  }
+  function bipe(freq, ini, dur){
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type='square'; o.frequency.value=freq; o.connect(g); g.connect(audioCtx.destination);
+    var t = audioCtx.currentTime + ini;
+    g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.4,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.start(t); o.stop(t+dur+0.02);
+  }
+  function alerta(grave){
+    if (!somLigado || !audioCtx) return;
+    try {
+      if (grave) { bipe(300,0,.25); bipe(300,.35,.25); bipe(300,.7,.25); bipe(220,1.05,.5); }
+      else { bipe(880,0,.18); bipe(1175,.25,.18); bipe(880,.5,.18); bipe(1175,.75,.3); }
+    } catch(e){}
+  }
+  $('btn-som').addEventListener('click', function(){
+    somLigado = !somLigado; prepararAudio();
+    $('btn-som').textContent = '🔊 Som: ' + (somLigado ? 'ligado' : 'desligado');
+    if (somLigado) alerta(false);
+  });
+
+  /* ---- Tempo real ---- */
+  function conectar(){
+    if (sse) sse.close();
+    sse = new EventSource('/api/events');
+    sse.onopen = function(){ $('pill-live').textContent='ao vivo'; $('pill-live').classList.add('on'); carregar(); };
+    sse.onerror = function(){ $('pill-live').textContent='reconectando...'; $('pill-live').classList.remove('on'); };
+    sse.addEventListener('chegada', function(ev){
+      var c = JSON.parse(ev.data);
+      if (!lista.some(function(x){ return x.id===c.id; })) lista.unshift(c);
+      render(); alerta(false);
+    });
+    sse.addEventListener('atualizacao', function(ev){
+      var c = JSON.parse(ev.data);
+      var i = lista.findIndex(function(x){ return x.id===c.id; });
+      var antes = i>=0 ? lista[i].status : null;
+      if (i>=0) lista[i]=c; else lista.unshift(c);
+      render();
+      if (c.status==='desistiu' && antes!=='desistiu') alerta(true);
+    });
+  }
+
+  /* ---- Notificações push (celular e PC) ---- */
+  function b64(s){ var p='='.repeat((4-s.length%4)%4); var b=(s+p).replace(/-/g,'+').replace(/_/g,'/'); var r=atob(b); var a=new Uint8Array(r.length); for(var i=0;i<r.length;i++) a[i]=r.charCodeAt(i); return a; }
+
+  function estadoNotif(){
+    if (!('Notification' in window)) { $('pill-notif').textContent='sem suporte a avisos'; return; }
+    var ok = Notification.permission === 'granted';
+    $('pill-notif').textContent = ok ? 'avisos ligados' : 'avisos desligados';
+    $('pill-notif').classList.toggle('on', ok);
+  }
+
+  $('btn-ativar').addEventListener('click', function(){
+    prepararAudio();
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      alert('Este navegador não suporta avisos. No iPhone, primeiro toque em Compartilhar → "Adicionar à Tela de Início" e abra o painel pelo ícone criado.');
+      return;
+    }
+    Notification.requestPermission().then(function(p){
+      estadoNotif();
+      if (p !== 'granted') { alert('Permissão negada. Libere as notificações nas configurações do navegador para este site.'); return; }
+      return navigator.serviceWorker.register('/sw.js').then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+        return api('/api/push/key').then(function(k){
+          return reg.pushManager.getSubscription().then(function(sub){
+            return sub || reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64(k.key) });
+          });
+        });
+      }).then(function(sub){
+        return api('/api/push/subscribe',{method:'POST',body:sub.toJSON()});
+      }).then(function(r){
+        $('dica-ativar').textContent = 'Avisos ativados neste aparelho. Aparelhos cadastrados: '+r.aparelhos+'.';
+      });
+    }).catch(function(e){ if (e.message!=='401') alert('Não foi possível ativar os avisos: '+e.message); });
+  });
+
+  $('btn-teste').addEventListener('click', function(){ prepararAudio(); alerta(false); api('/api/push/teste',{method:'POST'}).catch(function(){}); });
+
+  /* ---- QR ---- */
+  function carregarQr(){
+    api('/api/qr').then(function(q){
+      $('qr').innerHTML = q.svg;            // SVG gerado pelo próprio servidor
+      $('cartaz-qr').innerHTML = q.svg;
+      $('url-motorista').textContent = q.url;
+    }).catch(function(){});
+  }
+  $('btn-imprimir').addEventListener('click', function(){ window.print(); });
+
+  function iniciar(){
+    $('login').classList.add('oculto'); $('app').classList.remove('oculto');
+    estadoNotif(); carregar().then(function(){ conectar(); carregarQr(); }).catch(function(){});
+  }
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+  // tenta entrar direto (cookie salvo); se não houver, mostra o login
+  fetch('/api/chegadas',{credentials:'same-origin'}).then(function(r){ if (r.ok) iniciar(); else mostrarLogin(); }).catch(mostrarLogin);
+})();
+</script>
+</body>
+</html>
