@@ -124,7 +124,22 @@ async function notificar({ titulo, corpo, tag, prioridade }) {
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '20kb' }));
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+/* Localiza as telas: aceita a pasta "public" ou os arquivos soltos na raiz */
+const ARQUIVOS_PUBLICOS = ['index.html', 'admin.html', 'sw.js', 'manifest.json', 'manifest-admin.json', 'icon-192.png', 'icon-512.png'];
+const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, 'portaria-descarga', 'public'), __dirname]
+  .find(d => fs.existsSync(path.join(d, 'index.html')));
+if (!PUBLIC_DIR) {
+  console.error('ERRO: não encontrei os arquivos das telas (index.html, admin.html...).');
+  process.exit(1);
+}
+console.log('Telas servidas de:', PUBLIC_DIR);
+if (PUBLIC_DIR === __dirname) {
+  // arquivos soltos na raiz: libera só a lista acima (nunca server.js, package.json ou dados)
+  ARQUIVOS_PUBLICOS.forEach(n => app.get('/' + n, (req, res) => res.sendFile(path.join(__dirname, n))));
+} else {
+  app.use(express.static(PUBLIC_DIR));
+}
+app.get('/', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
 const limpar = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const visaoPublica = c => ({ id: c.id, status: c.status, chegadaEm: c.chegadaEm, motorista: c.motorista, placa: c.placa });
@@ -257,6 +272,6 @@ app.get('/api/qr', requireAdmin, async (req, res) => {
   res.json({ url: url + '/', svg });
 });
 
-app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
+app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')));
 
 app.listen(PORT, () => console.log(`Portaria rodando na porta ${PORT}`));
