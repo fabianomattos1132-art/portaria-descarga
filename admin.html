@@ -364,9 +364,35 @@
   }
   $('btn-imprimir').addEventListener('click', function(){ imprimir('cartaz', 'Cartaz QR Code portaria'); });
 
+  /* Renova sozinho o cadastro do aparelho no servidor sempre que o painel abre.
+     Assim, se o servidor reiniciou ou as chaves mudaram, os avisos voltam sem você precisar clicar em nada. */
+  function mesmaChave(sub, chave){
+    try {
+      var atual = new Uint8Array(sub.options.applicationServerKey);
+      if (atual.length !== chave.length) return false;
+      for (var i = 0; i < atual.length; i++) if (atual[i] !== chave[i]) return false;
+      return true;
+    } catch(e) { return true; }
+  }
+  function reinscrever(){
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+    navigator.serviceWorker.register('/sw.js').then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+      return api('/api/push/key').then(function(k){
+        var chave = b64(k.key);
+        return reg.pushManager.getSubscription().then(function(sub){
+          if (sub && !mesmaChave(sub, chave)) return sub.unsubscribe().then(function(){ return null; });
+          return sub;
+        }).then(function(sub){
+          return sub || reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:chave });
+        });
+      });
+    }).then(function(sub){ return api('/api/push/subscribe',{method:'POST',body:sub.toJSON()}); }).catch(function(){});
+  }
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden && !$('app').classList.contains('oculto')) reinscrever(); });
+
   function iniciar(){
     $('login').classList.add('oculto'); $('app').classList.remove('oculto');
-    estadoNotif(); carregar().then(function(){ conectar(); carregarQr(); }).catch(function(){});
+    estadoNotif(); reinscrever(); carregar().then(function(){ conectar(); carregarQr(); }).catch(function(){});
   }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});

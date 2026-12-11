@@ -77,6 +77,8 @@
     <h2 id="st-titulo">Aguarde</h2>
     <p id="st-texto"></p>
     <div class="dados" id="st-dados"></div>
+    <button class="primario oculto" id="btn-aviso" type="button" style="margin-top:14px">🔔 Avisar no meu celular quando for liberado</button>
+    <p id="nota-aviso" class="oculto" style="font-size:.9rem;color:var(--cinza);margin:12px 0 0"></p>
     <button class="sair" id="btn-sair" type="button">Não vou esperar — vou embora</button>
     <button class="neutro oculto" id="btn-novo" type="button">Fazer novo cadastro</button>
   </section>
@@ -120,8 +122,63 @@
     linha('Chegada', fmtData(d)+' às '+fmtHora(d));
   }
 
+  /* ---- Aviso quando o status muda: som e vibração na tela + notificação no celular ---- */
+  var audioCtx = null, ultimoStatus = null, pushRegistrado = false;
+  function prepararAudio(){ try { audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch(e){} }
+  function bipe(f, ini, dur){
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'square'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+    var t = audioCtx.currentTime + ini; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.4,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+dur); o.start(t); o.stop(t+dur+0.02);
+  }
+  function detectarMudanca(c){
+    if (ultimoStatus && c.status !== ultimoStatus && (c.status === 'descarregando' || c.status === 'finalizado')) {
+      try { if (navigator.vibrate) navigator.vibrate([300,150,300,150,600]); } catch(e){}
+      try { if (audioCtx) { bipe(880,0,.2); bipe(1175,.28,.2); bipe(880,.56,.2); bipe(1175,.84,.35); } } catch(e){}
+    }
+    ultimoStatus = c.status;
+  }
+  function b64(s){ var p='='.repeat((4-s.length%4)%4); var r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); var a=new Uint8Array(r.length); for(var i=0;i<r.length;i++) a[i]=r.charCodeAt(i); return a; }
+  function pushSuportado(){ return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window); }
+  function registrarPush(){
+    return navigator.serviceWorker.register('/sw.js').then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+      return fetch('/api/push/chave').then(function(r){ return r.json(); }).then(function(k){
+        return reg.pushManager.getSubscription().then(function(sub){ return sub || reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64(k.key) }); });
+      });
+    }).then(function(sub){
+      return fetch('/api/chegadas/'+meuId+'/push', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(sub.toJSON()) });
+    }).then(function(r){ if (!r.ok) throw new Error('falha'); });
+  }
+  function nota(txt){ var n = $('nota-aviso'); n.textContent = txt || ''; n.classList.toggle('oculto', !txt); }
+  function atualizarBotaoAviso(c){
+    var b = $('btn-aviso');
+    var ativa = (c.status === 'aguardando' || c.status === 'descarregando');
+    b.classList.add('oculto'); nota('');
+    if (!ativa) return;
+    if (!pushSuportado()) {
+      if (/iPhone|iPad/i.test(navigator.userAgent)) nota('No iPhone, para receber aviso com a tela bloqueada, toque em Compartilhar → "Adicionar à Tela de Início" e abra por lá.');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      nota('🔔 Aviso ativado: seu celular vai avisar quando for liberado.');
+      if (!pushRegistrado) { pushRegistrado = true; registrarPush().catch(function(){ pushRegistrado = false; }); }
+    } else if (Notification.permission !== 'denied') {
+      b.classList.remove('oculto');
+    }
+  }
+  $('btn-aviso').addEventListener('click', function(){
+    prepararAudio();
+    Notification.requestPermission().then(function(p){
+      if (p !== 'granted') { nota('Aviso não ativado. Fique com esta tela aberta: ela toca e vibra quando você for liberado.'); return; }
+      $('btn-aviso').classList.add('oculto');
+      pushRegistrado = true;
+      return registrarPush().then(function(){ nota('🔔 Aviso ativado: seu celular vai avisar quando for liberado.'); })
+        .catch(function(){ pushRegistrado = false; nota('Não foi possível ativar o aviso neste aparelho. Fique com esta tela aberta: ela toca e vibra quando você for liberado.'); });
+    });
+  });
+
   function aplicarStatus(c){
     dadosHtml(c);
+    detectarMudanca(c);
+    atualizarBotaoAviso(c);
     var sair = $('btn-sair'), novo = $('btn-novo');
     sair.classList.add('oculto'); novo.classList.add('oculto');
     if (c.status === 'aguardando') {
@@ -177,6 +234,7 @@
   $('form').addEventListener('submit', function(ev){
     ev.preventDefault();
     $('erro').textContent = '';
+    prepararAudio();
     var corpo = {
       fornecedor: $('fornecedor').value, motorista: $('motorista').value,
       telefone: $('telefone').value, placa: $('placa').value

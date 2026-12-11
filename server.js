@@ -33,7 +33,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 /* ---------- Banco de dados simples em arquivo ---------- */
 const DB_FILE = path.join(DATA_DIR, 'db.json');
-let db = { chegadas: [], subs: [] };
+let db = { chegadas: [], subs: [], subsMot: {} };   // subs = aparelhos do faturamento; subsMot = celular de cada motorista (por chegada)
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); } catch { /* primeiro uso */ }
 
 let saveTimer = null;
@@ -49,6 +49,8 @@ function save() {
 function prune() {
   const limite = Date.now() - 30 * 24 * 3600 * 1000;
   db.chegadas = db.chegadas.filter(c => new Date(c.chegadaEm).getTime() > limite);
+  const ids = new Set(db.chegadas.map(c => c.id));
+  for (const id of Object.keys(db.subsMot)) if (!ids.has(id)) delete db.subsMot[id];
 }
 prune();
 
@@ -116,8 +118,9 @@ async function notificar({ titulo, corpo, tag, prioridade }) {
   const payload = JSON.stringify({ title: titulo, body: corpo, tag, url: '/admin' });
   const mortas = [];
   await Promise.all(db.subs.map(async (s) => {
-    try { await webpush.sendNotification(s, payload, { TTL: 3600, urgency: 'high' }); }
-    catch (e) { if (e.statusCode === 404 || e.statusCode === 410) mortas.push(s.endpoint); }
+    // urgency "high" = entrega imediata (acorda o celular); TTL 24 h = se o aparelho estiver desligado/sem sinal, o aviso espera até 24 h
+    try { await webpush.sendNotification(s, payload, { TTL: 86400, urgency: 'high' }); }
+    catch (e) { if ([401, 403, 404, 410].includes(e.statusCode)) mortas.push(s.endpoint); }
   }));
   if (mortas.length) { db.subs = db.subs.filter(s => !mortas.includes(s.endpoint)); save(); }
 
@@ -126,9 +129,25 @@ async function notificar({ titulo, corpo, tag, prioridade }) {
       await fetch('https://ntfy.sh/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: NTFY_TOPIC, title: titulo, message: corpo, priority: prioridade || 4, tags: ['truck'] })
+        body: JSON.stringify({
+          topic: NTFY_TOPIC, title: titulo, message: corpo,
+          priority: 5,                                   // urgente: som alto, vibração longa, pode furar o "Não perturbe"
+          tags: ['rotating_light', 'truck'],
+          click: (PUBLIC_URL || '') ? PUBLIC_URL + '/admin' : undefined
+        })
       });
     } catch (e) { console.error('ntfy falhou:', e.message); }
+  }
+}
+
+/* Aviso no celular do motorista (liberado para descarga / recebimento finalizado) */
+async function notificarMotorista(id, { titulo, corpo }) {
+  const s = db.subsMot[id];
+  if (!s) return;
+  try {
+    await webpush.sendNotification(s, JSON.stringify({ title: titulo, body: corpo, tag: 'motorista-' + id, url: '/' }), { TTL: 86400, urgency: 'high' });
+  } catch (e) {
+    if ([401, 403, 404, 410].includes(e.statusCode)) { delete db.subsMot[id]; save(); }
   }
 }
 
@@ -218,6 +237,22 @@ app.get('/api/chegadas/:id', (req, res) => {
   res.json(visaoPublica(c));
 });
 
+/* Motorista: chave pública e cadastro do celular para receber avisos */
+app.get('/api/push/chave', (req, res) => res.json({ key: vapid.publicKey }));
+
+app.post('/api/chegadas/:id/push', limiter(20, 10 * 60 * 1000), (req, res) => {
+  const c = db.chegadas.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
+  if (c.status === 'finalizado' || c.status === 'desistiu') return res.status(409).json({ erro: 'encerrado' });
+  const s = req.body;
+  if (!s || typeof s.endpoint !== 'string' || !s.endpoint.startsWith('https://') || !s.keys || !s.keys.p256dh || !s.keys.auth) {
+    return res.status(400).json({ erro: 'inscricao_invalida' });
+  }
+  db.subsMot[c.id] = { endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh), auth: String(s.keys.auth) } };
+  save();
+  res.json({ ok: true });
+});
+
 /* Motorista: desistiu de esperar */
 app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) => {
   const c = db.chegadas.find(x => x.id === req.params.id);
@@ -225,6 +260,7 @@ app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) =
   if (c.status === 'aguardando') {
     c.status = 'desistiu';
     c.desistiuEm = new Date().toISOString();
+    delete db.subsMot[c.id];
     save();
     broadcast('atualizacao', c);
     notificar({
@@ -269,6 +305,11 @@ app.post('/api/chegadas/:id/status', requireAdmin, (req, res) => {
   c[novo === 'descarregando' ? 'liberadoEm' : 'finalizadoEm'] = new Date().toISOString();
   save();
   broadcast('atualizacao', c);
+  if (novo === 'descarregando') {
+    notificarMotorista(c.id, { titulo: '✅ Liberado para descarga', corpo: 'Siga as orientações da equipe de recebimento.' });
+  } else {
+    notificarMotorista(c.id, { titulo: '🏁 Recebimento finalizado', corpo: 'Obrigado! Boa viagem.' }).then(() => { delete db.subsMot[c.id]; save(); });
+  }
   res.json(c);
 });
 
