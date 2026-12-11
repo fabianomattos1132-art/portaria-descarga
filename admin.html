@@ -53,14 +53,30 @@
   #login .erro{color:var(--erro);min-height:1.3em}
   .oculto{display:none!important}
   /* cartaz para imprimir */
-  #cartaz{display:none}
+  #cartaz,#ficha{display:none}
+  #cartaz{text-align:center;padding:30px;font-family:system-ui,sans-serif}
+  #cartaz h1{font-size:44px;margin:0 0 6px}
+  #cartaz p{font-size:26px;margin:6px 0}
+  #cartaz svg{width:520px;height:520px;margin:20px auto;display:block}
+
+  /* ficha "DADOS DO MOTORISTA" (igual ao formulário de papel) */
+  #ficha{font-family:Arial,Helvetica,sans-serif;color:#000}
+  #ficha h1{font:bold 27px "Times New Roman",Times,serif;text-align:center;margin:0 0 16px}
+  #ficha table{width:100%;border-collapse:collapse;border:1.5px solid #000}
+  #ficha td{border:1.5px solid #000;height:50px;padding:0 10px;vertical-align:middle;font-size:17px}
+  #ficha td.rot{width:36%;text-transform:uppercase}
+  #ficha .campo{display:inline-block;border-bottom:1.5px solid #000;min-height:22px;line-height:22px;padding:0 4px;text-align:center;vertical-align:bottom;font-size:17px}
+  #ficha .larga{display:block;width:92%;text-align:left;margin-top:14px}
+  #ficha .p2{min-width:42px}
+  #ficha .p4{min-width:72px}
+  #ficha .hora{font-weight:bold;margin-left:18px}
+
   @media print{
+    @page{size:A4;margin:15mm}
     body{background:#fff}
-    body>*:not(#cartaz){display:none!important}
-    #cartaz{display:block;text-align:center;padding:30px;font-family:system-ui,sans-serif}
-    #cartaz h1{font-size:44px;margin:0 0 6px}
-    #cartaz p{font-size:26px;margin:6px 0}
-    #cartaz svg{width:520px;height:520px;margin:20px auto;display:block}
+    body>*{display:none!important}
+    body[data-imprimir="cartaz"] #cartaz{display:block!important}
+    body[data-imprimir="ficha"] #ficha{display:block!important}
   }
 </style>
 </head>
@@ -108,6 +124,20 @@
     </div>
     <p class="dica"><a class="link" href="#" id="btn-sair">Sair do painel</a></p>
   </main>
+</div>
+
+<div id="ficha">
+  <h1>DADOS DO MOTORISTA</h1>
+  <table>
+    <tr><td class="rot">Fornecedor:</td><td><span class="campo larga" id="f-forn"></span></td></tr>
+    <tr><td class="rot">Motorista:</td><td><span class="campo larga" id="f-mot"></span></td></tr>
+    <tr><td class="rot">Telefone:</td><td><span class="campo larga" id="f-tel"></span></td></tr>
+    <tr><td class="rot">Data:</td><td>
+      <span class="campo p2" id="f-dia"></span> / <span class="campo p2" id="f-mes"></span> / <span class="campo p4" id="f-ano"></span>
+      <span class="hora">HORA:</span> <span class="campo p2" id="f-hh"></span> : <span class="campo p2" id="f-mm"></span>
+    </td></tr>
+    <tr><td class="rot">Placa:</td><td><span class="campo p4" id="f-pl1"></span> - <span class="campo p4" id="f-pl2"></span></td></tr>
+  </table>
 </div>
 
 <div id="cartaz">
@@ -184,6 +214,7 @@
     var quando = fmt(c.chegadaEm);
     if (c.status === 'aguardando') quando += '  ('+decorrido(c.chegadaEm)+')';
     info.appendChild(linha('Chegada', quando));
+    if (typeof c.distanciaM === 'number') info.appendChild(linha('Distância da loja', c.distanciaM + ' m (pelo GPS do celular)'));
     if (c.status === 'desistiu' && c.desistiuEm) info.appendChild(linha('Foi embora às', hora(c.desistiuEm)+' — não esperou descarregar'));
     if (c.liberadoEm && c.status !== 'aguardando' && c.status !== 'desistiu') info.appendChild(linha('Liberado às', hora(c.liberadoEm)));
     if (c.finalizadoEm) info.appendChild(linha('Finalizado às', hora(c.finalizadoEm)));
@@ -195,8 +226,36 @@
     if (c.status === 'aguardando' || c.status === 'descarregando') {
       var b2 = el('button','btn sec','Finalizar recebimento'); b2.onclick=function(){ setStatus(c.id,'finalizado'); }; acoes.appendChild(b2);
     }
-    if (acoes.children.length) d.appendChild(acoes);
+    var b3 = el('button','btn sec','🖨️ Imprimir / Salvar PDF'); b3.onclick=function(){ imprimirFicha(c); }; acoes.appendChild(b3);
+    d.appendChild(acoes);
     return d;
+  }
+
+  /* ---- Ficha "Dados do motorista" para imprimir ou salvar em PDF ---- */
+  var tituloOriginal = document.title;
+  function imprimir(tipo, titulo){
+    document.body.setAttribute('data-imprimir', tipo);
+    if (titulo) document.title = titulo;       // vira o nome sugerido do arquivo PDF
+    prepararAudio();
+    setTimeout(function(){ window.print(); }, 50);
+  }
+  window.addEventListener('afterprint', function(){
+    document.body.removeAttribute('data-imprimir');
+    document.title = tituloOriginal;
+  });
+  function imprimirFicha(c){
+    var p = {};
+    new Intl.DateTimeFormat('pt-BR',{timeZone:TZ,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+      .formatToParts(new Date(c.chegadaEm)).forEach(function(x){ p[x.type]=x.value; });
+    $('f-forn').textContent = c.fornecedor;
+    $('f-mot').textContent  = c.motorista;
+    $('f-tel').textContent  = fmtTel(c.telefone);
+    $('f-dia').textContent = p.day;  $('f-mes').textContent = p.month;  $('f-ano').textContent = p.year;
+    $('f-hh').textContent  = p.hour; $('f-mm').textContent  = p.minute;
+    $('f-pl1').textContent = c.placa.slice(0,3);
+    $('f-pl2').textContent = c.placa.slice(3);
+    var nome = ('Motorista ' + c.motorista + ' ' + c.placa).replace(/[^\wÀ-ÿ \-]/g,'').trim();
+    imprimir('ficha', nome);
   }
 
   function render(){
@@ -303,7 +362,7 @@
       $('url-motorista').textContent = q.url;
     }).catch(function(){});
   }
-  $('btn-imprimir').addEventListener('click', function(){ window.print(); });
+  $('btn-imprimir').addEventListener('click', function(){ imprimir('cartaz', 'Cartaz QR Code portaria'); });
 
   function iniciar(){
     $('login').classList.add('oculto'); $('app').classList.remove('oculto');

@@ -12,6 +12,18 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const NTFY_TOPIC = process.env.NTFY_TOPIC || '';
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 
+/* Cerca de localização: o motorista só consegue avisar a chegada perto da loja */
+const LOJA_LAT = Number(process.env.LOJA_LAT || -10.2219973);   // Mix Mateus - Nossa Senhora da Glória
+const LOJA_LON = Number(process.env.LOJA_LON || -37.417597);
+const RAIO_M = process.env.RAIO_METROS !== undefined ? Number(process.env.RAIO_METROS) : 250; // 0 = desliga a cerca
+const PRECISAO_MAX_M = 300;
+function distanciaMetros(lat1, lon1, lat2, lon2) {
+  const R = 6371000, rad = x => x * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+            Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lon2 - lon1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
 if (!ADMIN_PASSWORD) {
   console.error('ERRO: defina a variável ADMIN_PASSWORD (a senha do painel do faturamento).');
   process.exit(1);
@@ -126,7 +138,8 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '20kb' }));
 /* Localiza as telas: aceita a pasta "public" ou os arquivos soltos na raiz */
 const ARQUIVOS_PUBLICOS = ['index.html', 'admin.html', 'sw.js', 'manifest.json', 'manifest-admin.json', 'icon-192.png', 'icon-512.png'];
-const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, 'portaria-descarga', 'public'), __dirname]
+// ordem: arquivos soltos na raiz (mais atualizados no GitHub) > pasta public > portaria-descarga/public (cópia antiga)
+const PUBLIC_DIR = [__dirname, path.join(__dirname, 'public'), path.join(__dirname, 'portaria-descarga', 'public')]
   .find(d => fs.existsSync(path.join(d, 'index.html')));
 if (!PUBLIC_DIR) {
   console.error('ERRO: não encontrei os arquivos das telas (index.html, admin.html...).');
@@ -157,6 +170,23 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
   if (telefone.length < 10 || telefone.length > 11) return res.status(400).json({ erro: 'Telefone inválido. Use DDD + número.' });
   if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) return res.status(400).json({ erro: 'Placa inválida. Exemplo: ABC1D23 ou ABC1234.' });
 
+  // confirma que o aparelho está nos arredores da loja
+  let distanciaM = null;
+  if (RAIO_M > 0) {
+    const lat = Number(b.lat), lon = Number(b.lon), prec = Number(b.precisao);
+    if (b.lat == null || b.lon == null || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return res.status(400).json({ erro: 'Não foi possível confirmar sua localização. Ative a localização do celular e permita o acesso ao site.' });
+    }
+    if (isFinite(prec) && prec > PRECISAO_MAX_M) {
+      return res.status(400).json({ erro: 'Sinal de GPS fraco. Ative a localização precisa, vá para um local aberto e tente de novo.' });
+    }
+    distanciaM = Math.round(distanciaMetros(lat, lon, LOJA_LAT, LOJA_LON));
+    if (distanciaM > RAIO_M) {
+      const dist = distanciaM >= 1000 ? (distanciaM / 1000).toFixed(1).replace('.', ',') + ' km' : distanciaM + ' m';
+      return res.status(403).json({ erro: `Você precisa estar na guarita da loja para avisar a chegada. Você está a cerca de ${dist} da loja.` });
+    }
+  }
+
   // evita cadastro duplicado da mesma placa enquanto ainda está na fila
   const existente = db.chegadas.find(c => c.placa === placa && (c.status === 'aguardando' || c.status === 'descarregando')
     && Date.now() - new Date(c.chegadaEm).getTime() < 12 * 3600 * 1000);
@@ -166,6 +196,7 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
     id: crypto.randomBytes(12).toString('hex'),
     fornecedor, motorista, telefone, placa,
     chegadaEm: new Date().toISOString(),   // data e hora automáticas, definidas pelo servidor
+    distanciaM,                            // distância da loja no momento do aviso (m)
     status: 'aguardando'
   };
   db.chegadas.push(c);
