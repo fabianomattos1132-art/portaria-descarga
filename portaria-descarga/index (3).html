@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>Chegada de Motorista</title>
+<style>
+  :root{--verde:#14532d;--verde2:#166534;--claro:#f0fdf4;--borda:#d1d5db;--texto:#111827;--cinza:#6b7280;--erro:#b91c1c;--aviso:#b45309}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f6;color:var(--texto);min-height:100vh}
+  header{background:var(--verde);color:#fff;padding:20px 16px 56px;padding-top:max(20px,env(safe-area-inset-top))}
+  header h1{margin:0;font-size:1.35rem}
+  header p{margin:4px 0 0;opacity:.85;font-size:.95rem}
+  main{max-width:480px;margin:-36px auto 0;padding:0 14px 32px}
+  .card{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+  label{display:block;font-weight:600;font-size:.9rem;margin:14px 0 6px}
+  label:first-of-type{margin-top:0}
+  input{width:100%;font-size:1.1rem;padding:14px;border:1.5px solid var(--borda);border-radius:10px;background:#fff;color:var(--texto)}
+  input:focus{outline:none;border-color:var(--verde2);box-shadow:0 0 0 3px #bbf7d0}
+  input[readonly]{background:#f9fafb;color:var(--cinza)}
+  .placa{text-transform:uppercase;letter-spacing:.12em;font-weight:700}
+  button{width:100%;font-size:1.1rem;font-weight:700;padding:16px;border:0;border-radius:12px;cursor:pointer}
+  .primario{background:var(--verde2);color:#fff;margin-top:20px}
+  .primario:disabled{opacity:.6}
+  .sair{background:#fff;color:var(--erro);border:2px solid var(--erro);margin-top:18px}
+  .neutro{background:#e5e7eb;color:var(--texto);margin-top:18px}
+  .erro{color:var(--erro);font-weight:600;margin-top:12px;min-height:1.2em}
+  .relogio{display:flex;justify-content:space-between;gap:10px}
+  .relogio div{flex:1}
+  .estado{text-align:center}
+  .icone{font-size:3rem;line-height:1}
+  .estado h2{margin:10px 0 6px}
+  .estado p{margin:6px 0;color:var(--cinza)}
+  .dados{background:var(--claro);border-radius:10px;padding:12px;margin-top:14px;text-align:left;font-size:.95rem;line-height:1.6}
+  .oculto{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚚 Chegada na guarita</h1>
+  <p>Preencha para avisar o recebimento</p>
+</header>
+<main>
+  <!-- Formulário -->
+  <section id="tela-form" class="card">
+    <form id="form" autocomplete="on" novalidate>
+      <label for="fornecedor">Fornecedor</label>
+      <input id="fornecedor" name="fornecedor" autocomplete="organization" maxlength="80" required>
+
+      <label for="motorista">Nome do motorista</label>
+      <input id="motorista" name="motorista" autocomplete="name" maxlength="80" required>
+
+      <label for="telefone">Telefone (com DDD)</label>
+      <input id="telefone" name="telefone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="(79) 99999-9999" maxlength="16" required>
+
+      <label for="placa">Placa do veículo</label>
+      <input id="placa" name="placa" class="placa" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="ABC1D23" required>
+
+      <div class="relogio">
+        <div><label for="data">Data</label><input id="data" readonly tabindex="-1"></div>
+        <div><label for="hora">Hora</label><input id="hora" readonly tabindex="-1"></div>
+      </div>
+
+      <p style="margin:14px 0 0;font-size:.85rem;color:var(--cinza)">📍 Ao avisar a chegada, o celular vai pedir a sua localização para confirmar que você está na loja. Toque em <b>Permitir</b>.</p>
+      <div id="erro" class="erro" role="alert"></div>
+      <button class="primario" id="enviar" type="submit">Avisar chegada</button>
+    </form>
+  </section>
+
+  <!-- Acompanhamento -->
+  <section id="tela-status" class="card estado oculto">
+    <div class="icone" id="st-icone">⏳</div>
+    <h2 id="st-titulo">Aguarde</h2>
+    <p id="st-texto"></p>
+    <div class="dados" id="st-dados"></div>
+    <button class="sair" id="btn-sair" type="button">Não vou esperar — vou embora</button>
+    <button class="neutro oculto" id="btn-novo" type="button">Fazer novo cadastro</button>
+  </section>
+</main>
+
+<script>
+(function(){
+  var TZ = 'America/Sao_Paulo';
+  var $ = function(id){ return document.getElementById(id); };
+
+  function fmtData(d){ return d.toLocaleDateString('pt-BR',{timeZone:TZ}); }
+  function fmtHora(d){ return d.toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
+  function tick(){ var n=new Date(); $('data').value=fmtData(n); $('hora').value=fmtHora(n); }
+  tick(); setInterval(tick, 15000);
+
+  // máscara do telefone
+  $('telefone').addEventListener('input', function(e){
+    var v = e.target.value.replace(/\D/g,'').slice(0,11);
+    if (v.length > 6) v = '('+v.slice(0,2)+') '+v.slice(2, v.length>10?7:6)+'-'+v.slice(v.length>10?7:6);
+    else if (v.length > 2) v = '('+v.slice(0,2)+') '+v.slice(2);
+    e.target.value = v;
+  });
+  $('placa').addEventListener('input', function(e){
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7);
+  });
+
+  var meuId = null, timer = null;
+  try { meuId = localStorage.getItem('chegadaId'); } catch(e){}
+
+  function mostrar(tela){
+    $('tela-form').classList.toggle('oculto', tela !== 'form');
+    $('tela-status').classList.toggle('oculto', tela !== 'status');
+  }
+
+  function dadosHtml(c){
+    var box = $('st-dados'); box.textContent = '';
+    function linha(rot, val){ var d=document.createElement('div'); var b=document.createElement('strong'); b.textContent=rot+': '; d.appendChild(b); d.appendChild(document.createTextNode(val)); box.appendChild(d); }
+    linha('Motorista', c.motorista);
+    linha('Placa', c.placa);
+    var d = new Date(c.chegadaEm);
+    linha('Chegada', fmtData(d)+' às '+fmtHora(d));
+  }
+
+  function aplicarStatus(c){
+    dadosHtml(c);
+    var sair = $('btn-sair'), novo = $('btn-novo');
+    sair.classList.add('oculto'); novo.classList.add('oculto');
+    if (c.status === 'aguardando') {
+      $('st-icone').textContent = '⏳';
+      $('st-titulo').textContent = 'Aviso enviado!';
+      $('st-texto').textContent = 'O faturamento já foi avisado. Aguarde no veículo, você será chamado.';
+      sair.classList.remove('oculto');
+    } else if (c.status === 'descarregando') {
+      $('st-icone').textContent = '✅';
+      $('st-titulo').textContent = 'Liberado para descarga';
+      $('st-texto').textContent = 'Siga as orientações da equipe de recebimento.';
+    } else if (c.status === 'finalizado') {
+      $('st-icone').textContent = '🏁';
+      $('st-titulo').textContent = 'Recebimento finalizado';
+      $('st-texto').textContent = 'Obrigado! Boa viagem.';
+      novo.classList.remove('oculto'); parar();
+    } else if (c.status === 'desistiu') {
+      $('st-icone').textContent = '👋';
+      $('st-titulo').textContent = 'Saída registrada';
+      $('st-texto').textContent = 'Avisamos o faturamento que você não aguardou a descarga.';
+      novo.classList.remove('oculto'); parar();
+    }
+    mostrar('status');
+  }
+
+  function parar(){ if (timer) { clearInterval(timer); timer = null; } }
+  function esquecer(){ meuId = null; try { localStorage.removeItem('chegadaId'); } catch(e){} parar(); }
+
+  function consultar(){
+    if (!meuId) return;
+    fetch('/api/chegadas/'+meuId).then(function(r){
+      if (r.status === 404) { esquecer(); mostrar('form'); return null; }
+      return r.json();
+    }).then(function(c){ if (c) aplicarStatus(c); }).catch(function(){});
+  }
+  function acompanhar(){ consultar(); parar(); timer = setInterval(consultar, 8000); }
+
+  // pede a localização do aparelho (só aceita posição nova, nunca guardada)
+  function obterLocal(){
+    return new Promise(function(resolve, reject){
+      function falha(msg){ var e = new Error(msg); e.local = true; reject(e); }
+      if (!navigator.geolocation) return falha('Este aparelho não permite localização. Use outro navegador ou celular.');
+      navigator.geolocation.getCurrentPosition(function(p){
+        resolve({ lat:p.coords.latitude, lon:p.coords.longitude, precisao:p.coords.accuracy });
+      }, function(err){
+        if (err.code === 1) falha('Você bloqueou a localização. Toque no cadeado ao lado do endereço do site, permita a Localização e tente de novo.');
+        else if (err.code === 3) falha('Não conseguimos pegar sua localização a tempo. Ative o GPS, vá para um local aberto e tente de novo.');
+        else falha('Não foi possível obter sua localização. Ative o GPS do celular e tente de novo.');
+      }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
+    });
+  }
+
+  $('form').addEventListener('submit', function(ev){
+    ev.preventDefault();
+    $('erro').textContent = '';
+    var corpo = {
+      fornecedor: $('fornecedor').value, motorista: $('motorista').value,
+      telefone: $('telefone').value, placa: $('placa').value
+    };
+    $('enviar').disabled = true; $('enviar').textContent = 'Confirmando localização...';
+    obterLocal().then(function(loc){
+      corpo.lat = loc.lat; corpo.lon = loc.lon; corpo.precisao = loc.precisao;
+      $('enviar').textContent = 'Enviando...';
+      return fetch('/api/chegadas', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) });
+    })
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j}; }); })
+      .then(function(x){
+        if (!x.ok) { $('erro').textContent = x.j.erro || 'Não foi possível enviar.'; return; }
+        meuId = x.j.id; try { localStorage.setItem('chegadaId', meuId); } catch(e){}
+        aplicarStatus(x.j); acompanhar();
+      })
+      .catch(function(err){ $('erro').textContent = (err && err.local) ? err.message : 'Sem conexão. Verifique a internet e tente de novo.'; })
+      .finally(function(){ $('enviar').disabled = false; $('enviar').textContent = 'Avisar chegada'; });
+  });
+
+  $('btn-sair').addEventListener('click', function(){
+    if (!confirm('Confirma que vai embora sem descarregar? O faturamento será avisado.')) return;
+    fetch('/api/chegadas/'+meuId+'/desistir', { method:'POST' })
+      .then(function(r){ return r.json(); })
+      .then(function(c){ aplicarStatus(c); })
+      .catch(function(){ alert('Sem conexão. Tente novamente.'); });
+  });
+
+  $('btn-novo').addEventListener('click', function(){ esquecer(); $('form').reset(); mostrar('form'); });
+
+  if (meuId) acompanhar();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
+})();
+</script>
+</body>
+</html>
