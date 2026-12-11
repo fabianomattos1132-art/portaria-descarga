@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const webpush = require('web-push');
+const { Pool } = require('pg');
 const QRCode = require('qrcode');
 
 const PORT = process.env.PORT || 3000;
@@ -31,47 +32,116 @@ if (!ADMIN_PASSWORD) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-/* ---------- Banco de dados simples em arquivo ---------- */
+/* ---------- Armazenamento ----------
+   Com DATABASE_URL (Neon/Postgres) tudo fica num banco EXTERNO e não se perde quando o servidor do Render
+   dorme, reinicia ou é atualizado. Sem DATABASE_URL usa um arquivo local (serve só para testar no computador). */
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const USE_PG = !!DATABASE_URL;
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:faturamento@example.com';
+let pool = null;
 let db = { chegadas: [], subs: [], subsMot: {} };   // subs = aparelhos do faturamento; subsMot = celular de cada motorista (por chegada)
-try { db = Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); } catch { /* primeiro uso */ }
+let vapid = null;
+const dirty = new Set();                            // registros que ainda precisam ser gravados no banco
+const ultimoKv = { subs: null, subsMot: null };
 
-let saveTimer = null;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db));
-      fs.renameSync(DB_FILE + '.tmp', DB_FILE);
-    } catch (e) { console.error('Falha ao salvar:', e.message); }
-  }, 200);
-}
 /* O histórico NUNCA é apagado: todos os registros ficam guardados.
    Aqui só se limpa o cadastro de aviso de celulares cujo registro não existe mais. */
 function prune() {
   const ids = new Set(db.chegadas.map(c => c.id));
   for (const id of Object.keys(db.subsMot)) if (!ids.has(id)) delete db.subsMot[id];
 }
-prune();
 
-/* ---------- Chaves de notificação push ---------- */
-let vapid = null;
-if (process.env.VAPID_PUBLIC && process.env.VAPID_PRIVATE) {
-  vapid = { publicKey: process.env.VAPID_PUBLIC, privateKey: process.env.VAPID_PRIVATE };
-} else {
-  const VF = path.join(DATA_DIR, 'vapid.json');
-  try { vapid = JSON.parse(fs.readFileSync(VF, 'utf8')); } catch {
-    vapid = webpush.generateVAPIDKeys();
-    fs.writeFileSync(VF, JSON.stringify(vapid));
-    console.log('Chaves de notificação geradas. Para não perdê-las em hospedagens com disco temporário, defina:');
-    console.log('VAPID_PUBLIC=' + vapid.publicKey);
-    console.log('VAPID_PRIVATE=' + vapid.privateKey);
+/* Chaves de aviso vindas das variáveis do Render; se estiverem erradas, são ignoradas (o servidor não cai) */
+function lerVapidEnv() {
+  const pub = (process.env.VAPID_PUBLIC || '').trim(), priv = (process.env.VAPID_PRIVATE || '').trim();
+  if (!pub || !priv) return null;
+  try { webpush.setVapidDetails(VAPID_SUBJECT, pub, priv); return { publicKey: pub, privateKey: priv }; }
+  catch (e) {
+    console.warn('AVISO: VAPID_PUBLIC / VAPID_PRIVATE do Render estão inválidas (' + e.message + '). Ignorando e usando chaves próprias. Apague essas duas variáveis ou cole as chaves corretas.');
+    return null;
   }
 }
-webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:faturamento@example.com', vapid.publicKey, vapid.privateKey);
+
+async function carregarDados() {
+  if (USE_PG) {
+    pool = new Pool({ connectionString: DATABASE_URL, max: 3, idleTimeoutMillis: 10000, connectionTimeoutMillis: 20000 });
+    pool.on('error', e => console.error('Banco (conexão ociosa encerrada):', e.message));
+    await pool.query('create table if not exists chegadas (id text primary key, chegada_em timestamptz not null, dados jsonb not null)');
+    await pool.query('create index if not exists chegadas_em_idx on chegadas (chegada_em)');
+    await pool.query('create table if not exists kv (chave text primary key, valor jsonb not null)');
+    db.chegadas = (await pool.query('select dados from chegadas order by chegada_em')).rows.map(r => r.dados);
+    const guardado = {};
+    (await pool.query('select chave, valor from kv')).rows.forEach(r => { guardado[r.chave] = r.valor; });
+    if (Array.isArray(guardado.subs)) db.subs = guardado.subs;
+    if (guardado.subsMot && typeof guardado.subsMot === 'object') db.subsMot = guardado.subsMot;
+    ultimoKv.subs = JSON.stringify(db.subs);
+    ultimoKv.subsMot = JSON.stringify(db.subsMot);
+    vapid = lerVapidEnv() || guardado.vapid || null;
+    if (!vapid) {
+      await pool.query("insert into kv (chave, valor) values ('vapid', $1::jsonb) on conflict (chave) do nothing", [JSON.stringify(webpush.generateVAPIDKeys())]);
+      vapid = (await pool.query("select valor from kv where chave = 'vapid'")).rows[0].valor;
+    }
+    console.log(`Dados: banco PostgreSQL conectado (${db.chegadas.length} registros no histórico).`);
+  } else {
+    try { Object.assign(db, JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))); } catch { /* primeiro uso */ }
+    vapid = lerVapidEnv();
+    if (!vapid) {
+      const VF = path.join(DATA_DIR, 'vapid.json');
+      try { vapid = JSON.parse(fs.readFileSync(VF, 'utf8')); } catch {
+        vapid = webpush.generateVAPIDKeys();
+        fs.writeFileSync(VF, JSON.stringify(vapid));
+      }
+    }
+    console.log('Dados: arquivo local ' + DB_FILE + ' (ATENÇÃO: no Render gratuito este arquivo é apagado quando o servidor dorme; defina DATABASE_URL).');
+  }
+  prune();
+  webpush.setVapidDetails(VAPID_SUBJECT, vapid.publicKey, vapid.privateKey);
+}
+
+function gravarArquivo() {
+  fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db));
+  fs.renameSync(DB_FILE + '.tmp', DB_FILE);
+}
+async function gravarPg() {
+  for (const id of Array.from(dirty)) {
+    dirty.delete(id);
+    const c = db.chegadas.find(x => x.id === id);
+    if (!c) continue;
+    try {
+      await pool.query(
+        'insert into chegadas (id, chegada_em, dados) values ($1, $2, $3::jsonb) on conflict (id) do update set dados = excluded.dados',
+        [c.id, c.chegadaEm, JSON.stringify(c)]);
+    } catch (e) { dirty.add(id); throw e; }
+  }
+  for (const k of ['subs', 'subsMot']) {
+    const v = JSON.stringify(db[k]);
+    if (v !== ultimoKv[k]) {
+      await pool.query('insert into kv (chave, valor) values ($1, $2::jsonb) on conflict (chave) do update set valor = excluded.valor', [k, v]);
+      ultimoKv[k] = v;
+    }
+  }
+}
+let saveTimer = null, gravando = false;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(gravar, 200); }
+async function gravar() {
+  if (gravando) { saveTimer = setTimeout(gravar, 300); return; }
+  gravando = true;
+  try { if (USE_PG) await gravarPg(); else gravarArquivo(); }
+  catch (e) { console.error('Falha ao salvar (nova tentativa em 5 s):', e.message); clearTimeout(saveTimer); saveTimer = setTimeout(gravar, 5000); }
+  finally { gravando = false; }
+}
+// ao ser desligado/reiniciado pelo Render, grava o que estiver pendente antes de sair
+for (const sinal of ['SIGTERM', 'SIGINT']) {
+  process.on(sinal, async () => {
+    clearTimeout(saveTimer);
+    try { if (USE_PG) await gravarPg(); else gravarArquivo(); } catch (e) { console.error('Falha ao salvar na saída:', e.message); }
+    process.exit(0);
+  });
+}
 
 /* ---------- Login do painel ---------- */
-const SECRET = crypto.createHash('sha256').update('portaria:' + ADMIN_PASSWORD + ':' + vapid.privateKey).digest();
+const SECRET = crypto.createHash('sha256').update('portaria:' + ADMIN_PASSWORD).digest();
 const ADMIN_TOKEN = crypto.createHmac('sha256', SECRET).update('admin').digest('hex');
 
 function safeEq(a, b) {
@@ -239,6 +309,7 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
     status: 'aguardando'
   };
   db.chegadas.push(c);
+  dirty.add(c.id);
   prune();
   save();
   broadcast('chegada', c);
@@ -281,6 +352,7 @@ app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) =
     c.status = 'desistiu';
     c.desistiuEm = new Date().toISOString();
     delete db.subsMot[c.id];
+    dirty.add(c.id);
     save();
     broadcast('atualizacao', c);
     notificar({
@@ -322,6 +394,7 @@ app.post('/api/chegadas/:id/status', requireAdmin, (req, res) => {
   if (novo === 'tratativa' && c.status !== 'aguardando') return res.status(409).json({ erro: 'Só dá para marcar "nota em tratativa" de quem está aguardando.' });
   c.status = novo;
   c[{ tratativa: 'tratativaEm', descarregando: 'liberadoEm', finalizado: 'finalizadoEm' }[novo]] = new Date().toISOString();
+  dirty.add(c.id);
   save();
   broadcast('atualizacao', c);
   if (novo === 'tratativa') {
@@ -342,6 +415,7 @@ app.post('/api/chegadas/:id/recado', requireAdmin, (req, res) => {
   const texto = String((req.body && req.body.texto) || '').replace(/\r/g, '').trim().slice(0, 500);
   if (texto) { c.recado = texto; c.recadoEm = new Date().toISOString(); }
   else { delete c.recado; delete c.recadoEm; }
+  dirty.add(c.id);
   save();
   broadcast('atualizacao', c);
   if (texto) notificarMotorista(c.id, { titulo: '📢 Recado do faturamento', corpo: texto.slice(0, 140) });
@@ -381,4 +455,6 @@ app.get('/api/qr', requireAdmin, async (req, res) => {
 
 app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')));
 
-app.listen(PORT, () => console.log(`Portaria rodando na porta ${PORT}`));
+carregarDados()
+  .then(() => app.listen(PORT, () => console.log(`Portaria rodando na porta ${PORT}`)))
+  .catch(e => { console.error('ERRO ao iniciar (dados):', e.message); process.exit(1); });
