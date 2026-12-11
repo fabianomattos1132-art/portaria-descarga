@@ -47,6 +47,19 @@
   .qrbox{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
   .qrbox svg{width:200px;height:200px;background:#fff}
   .dica{font-size:.85rem;color:var(--cinza);margin-top:8px}
+  .card.tratativa{border-left-color:#8b5cf6}
+  .t-tratativa{background:#ede9fe;color:#5b21b6}
+  .card.compacto{animation:none}
+  .btn.trat{background:#6d28d9;color:#fff}
+  .fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:10px}
+  .fgrid input,.fgrid select{width:100%;font:inherit;padding:10px;border:1.5px solid #d1d5db;border-radius:10px;background:#fff;color:var(--texto)}
+  .fgrid #flt-busca{grid-column:1/-1}
+  .fdata{display:flex;flex-direction:column;gap:3px;font-size:.8rem;font-weight:600;color:var(--cinza)}
+  .recado-adm{margin-top:12px;padding-top:10px;border-top:1px dashed #d1d5db}
+  .recado-adm label{display:block;font-weight:700;font-size:.85rem;margin-bottom:6px;color:#374151}
+  .recado-adm textarea{width:100%;font:inherit;padding:10px;border:1.5px solid #d1d5db;border-radius:10px;resize:vertical;min-height:56px}
+  .recado-adm .enviado{background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .recado-adm .enviado small{display:block;color:var(--cinza);margin-bottom:2px}
   /* login */
   #login{max-width:360px;margin:12vh auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
   #login input{width:100%;font-size:1.1rem;padding:14px;border:1.5px solid #d1d5db;border-radius:10px;margin:10px 0}
@@ -105,11 +118,36 @@
     </div>
     <p class="dica" id="dica-ativar">Ative em cada aparelho (PC e celular) para receber o aviso mesmo com o painel fechado.</p>
 
-    <h2>Aguardando / em descarga</h2>
+    <h2>Em andamento</h2>
     <div id="lista-ativos"></div>
 
-    <h2>Histórico (últimos 7 dias)</h2>
+    <h2>Histórico completo <span id="cont-hist" style="font-weight:400;text-transform:none;color:var(--cinza)"></span></h2>
+    <div class="painel" style="margin-bottom:10px">
+      <div class="fgrid">
+        <input id="flt-busca" type="search" placeholder="Buscar por motorista, fornecedor, placa ou telefone">
+        <select id="flt-status" aria-label="Filtrar por status">
+          <option value="">Todos os status</option>
+          <option value="aguardando">Aguardando</option>
+          <option value="tratativa">Em tratativa</option>
+          <option value="descarregando">Descarregando</option>
+          <option value="finalizado">Finalizado</option>
+          <option value="desistiu">Foi embora</option>
+        </select>
+        <select id="flt-carga" aria-label="Filtrar por tipo de carga">
+          <option value="">Palete e volumes</option>
+          <option value="palete">Só palete</option>
+          <option value="volumes">Só volumes</option>
+        </select>
+        <label class="fdata">De <input id="flt-de" type="date"></label>
+        <label class="fdata">Até <input id="flt-ate" type="date"></label>
+      </div>
+      <div class="acoes">
+        <button class="btn sec" id="flt-limpar" type="button">Limpar filtros</button>
+        <button class="btn sec" id="btn-csv" type="button">⬇️ Baixar planilha (CSV)</button>
+      </div>
+    </div>
     <div id="lista-hist"></div>
+    <div class="acoes" style="justify-content:center"><button class="btn sec oculto" id="btn-mais" type="button">Mostrar mais</button></div>
 
     <h2>QR Code da guarita</h2>
     <div class="painel">
@@ -166,7 +204,7 @@
     return 'há '+Math.floor(m/60)+'h'+(m%60?(' '+(m%60)+'min'):'');
   }
   function fmtTel(t){ return t.length===11 ? '('+t.slice(0,2)+') '+t.slice(2,7)+'-'+t.slice(7) : '('+t.slice(0,2)+') '+t.slice(2,6)+'-'+t.slice(6); }
-  var ROTULO = { aguardando:'Aguardando', descarregando:'Descarregando', finalizado:'Finalizado', desistiu:'Foi embora' };
+  var ROTULO = { aguardando:'Aguardando', tratativa:'Em tratativa', descarregando:'Descarregando', finalizado:'Finalizado', desistiu:'Foi embora' };
 
   /* ---- API ---- */
   function api(url, opts){
@@ -197,11 +235,54 @@
     api('/api/chegadas/'+id+'/status',{method:'POST',body:{status:status}}).catch(function(e){ alert(e.message); carregar(); });
   }
 
-  function card(c){
-    var d = el('div','card '+c.status);
+  var rascunhos = {};     // texto digitado no recado de cada motorista (não se perde quando a lista atualiza)
+
+  function textoCarga(c){
+    if (c.tipoCarga !== 'palete' && c.tipoCarga !== 'volumes') return '';
+    var q = Number(c.quantidade) || 0;
+    var nome = c.tipoCarga === 'palete' ? (q === 1 ? 'palete' : 'paletes') : (q === 1 ? 'volume' : 'volumes');
+    return (c.tipoCarga === 'palete' ? '📦 ' : '🧺 ') + (q ? q + ' ' + nome : (c.tipoCarga === 'palete' ? 'Palete' : 'Volumes'));
+  }
+
+  /* Recado de uma via: o faturamento escreve, o motorista só lê (não existe resposta) */
+  function enviarRecado(c, texto, botao){
+    botao.disabled = true;
+    api('/api/chegadas/'+c.id+'/recado',{method:'POST',body:{texto:texto}}).then(function(novo){
+      if (texto) delete rascunhos[c.id];
+      var i = lista.findIndex(function(x){ return x.id===novo.id; }); if (i>=0) lista[i] = novo;
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      renderPendente = false; render();
+    }).catch(function(e){ botao.disabled = false; if (e.message !== '401') alert(e.message); });
+  }
+  function blocoRecado(c){
+    var box = el('div','recado-adm');
+    box.appendChild(el('label',null,'📢 Recado para o motorista (ele só lê, não é conversa)'));
+    if (c.recado) {
+      var env = el('div','enviado');
+      env.appendChild(el('small',null,'Enviado às '+hora(c.recadoEm)));
+      env.appendChild(document.createTextNode(c.recado));
+      box.appendChild(env);
+    }
+    var ta = el('textarea'); ta.maxLength = 500; ta.rows = 2;
+    ta.placeholder = 'Ex.: Suas notas estão vencidas. Fale com o seu fornecedor.';
+    ta.value = rascunhos[c.id] || '';
+    ta.addEventListener('input', function(){ rascunhos[c.id] = ta.value; });
+    box.appendChild(ta);
+    var ac = el('div','acoes');
+    var enviar = el('button','btn','Enviar recado');
+    enviar.onclick = function(){ var t = ta.value.trim(); if (!t) { ta.focus(); return; } enviarRecado(c, t, enviar); };
+    ac.appendChild(enviar);
+    if (c.recado) { var apagar = el('button','btn perigo','Apagar recado'); apagar.onclick = function(){ enviarRecado(c, '', apagar); }; ac.appendChild(apagar); }
+    box.appendChild(ac);
+    return box;
+  }
+
+  /* completo = true: cartão de quem está em andamento (com botões e caixa de recado); false: linha do histórico */
+  function card(c, completo){
+    var d = el('div','card '+c.status+(completo ? '' : ' compacto'));
     var topo = el('div','topo');
     topo.appendChild(el('h3',null,c.motorista));
-    topo.appendChild(el('span','tag t-'+c.status, ROTULO[c.status]));
+    topo.appendChild(el('span','tag t-'+c.status, ROTULO[c.status] || c.status));
     d.appendChild(topo);
     var info = el('div','info');
     info.appendChild(linha('Fornecedor', c.fornecedor));
@@ -211,23 +292,30 @@
     var w = el('a','link','WhatsApp'); w.href='https://wa.me/55'+c.telefone; w.target='_blank'; w.rel='noopener';
     var tel = el('span'); tel.appendChild(a); tel.appendChild(document.createTextNode('  ·  ')); tel.appendChild(w);
     info.appendChild(linha('Telefone', tel));
+    if (textoCarga(c)) info.appendChild(linha('Carga', textoCarga(c)));
     var quando = fmt(c.chegadaEm);
     if (c.status === 'aguardando') quando += '  ('+decorrido(c.chegadaEm)+')';
     info.appendChild(linha('Chegada', quando));
     if (typeof c.distanciaM === 'number') info.appendChild(linha('Distância da loja', c.distanciaM + ' m (pelo GPS do celular)'));
+    if (c.tratativaEm) info.appendChild(linha('Nota em tratativa às', hora(c.tratativaEm)));
     if (c.status === 'desistiu' && c.desistiuEm) info.appendChild(linha('Foi embora às', hora(c.desistiuEm)+' — não esperou descarregar'));
-    if (c.liberadoEm && c.status !== 'aguardando' && c.status !== 'desistiu') info.appendChild(linha('Liberado às', hora(c.liberadoEm)));
+    if (c.liberadoEm) info.appendChild(linha('Liberado às', hora(c.liberadoEm)));
     if (c.finalizadoEm) info.appendChild(linha('Finalizado às', hora(c.finalizadoEm)));
+    if (c.recado && !completo) info.appendChild(linha('Recado enviado', c.recado));
     d.appendChild(info);
     var acoes = el('div','acoes');
-    if (c.status === 'aguardando') {
-      var b1 = el('button','btn','Liberar para descarga'); b1.onclick=function(){ setStatus(c.id,'descarregando'); }; acoes.appendChild(b1);
-    }
-    if (c.status === 'aguardando' || c.status === 'descarregando') {
+    if (completo) {
+      if (c.status === 'aguardando') {
+        var b0 = el('button','btn trat','📋 Nota em tratativa'); b0.onclick=function(){ setStatus(c.id,'tratativa'); }; acoes.appendChild(b0);
+      }
+      if (c.status === 'aguardando' || c.status === 'tratativa') {
+        var b1 = el('button','btn','Liberar para descarga'); b1.onclick=function(){ setStatus(c.id,'descarregando'); }; acoes.appendChild(b1);
+      }
       var b2 = el('button','btn sec','Finalizar recebimento'); b2.onclick=function(){ setStatus(c.id,'finalizado'); }; acoes.appendChild(b2);
     }
     var b3 = el('button','btn sec','🖨️ Imprimir / Salvar PDF'); b3.onclick=function(){ imprimirFicha(c); }; acoes.appendChild(b3);
     d.appendChild(acoes);
+    if (completo) d.appendChild(blocoRecado(c));
     return d;
   }
 
@@ -258,21 +346,86 @@
     imprimir('ficha', nome);
   }
 
+  /* ---- Lista: em andamento + histórico completo com filtros ---- */
+  var limiteHist = 30, renderPendente = false;
+  function digitando(){ var a = document.activeElement; return !!(a && a.tagName === 'TEXTAREA'); }
+  function normalizar(s){ return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+  function dataLocal(iso){ return new Date(iso).toLocaleDateString('sv-SE',{timeZone:TZ}); }   // AAAA-MM-DD
+  function passaFiltro(c){
+    var q = normalizar($('flt-busca').value).trim();
+    if (q) {
+      var alvo = normalizar([c.motorista, c.fornecedor, c.placa, c.telefone, fmtTel(c.telefone)].join(' '));
+      var qc = q.replace(/[^a-z0-9]/g,''), ac = alvo.replace(/[^a-z0-9]/g,'');
+      if (alvo.indexOf(q) < 0 && !(qc && ac.indexOf(qc) >= 0)) return false;
+    }
+    var st = $('flt-status').value; if (st && c.status !== st) return false;
+    var cg = $('flt-carga').value; if (cg && c.tipoCarga !== cg) return false;
+    var dia = dataLocal(c.chegadaEm), de = $('flt-de').value, ate = $('flt-ate').value;
+    if (de && dia < de) return false;
+    if (ate && dia > ate) return false;
+    return true;
+  }
+  function filtrados(){ return lista.filter(passaFiltro).sort(function(a,b){ return b.chegadaEm.localeCompare(a.chegadaEm); }); }
+
   function render(){
-    var ativos = lista.filter(function(c){ return c.status==='aguardando'||c.status==='descarregando'; }).sort(function(a,b){ return a.chegadaEm.localeCompare(b.chegadaEm); });
-    var hist = lista.filter(function(c){ return !(c.status==='aguardando'||c.status==='descarregando'); });
+    // enquanto você digita um recado, a lista não é redesenhada (senão o texto sumiria)
+    if (digitando()) { renderPendente = true; return; }
+    renderPendente = false;
+    var ativos = lista.filter(function(c){ return c.status==='aguardando'||c.status==='tratativa'||c.status==='descarregando'; })
+      .sort(function(a,b){ return a.chegadaEm.localeCompare(b.chegadaEm); });
+    var hist = filtrados();
     var la = $('lista-ativos'), lh = $('lista-hist');
     la.textContent=''; lh.textContent='';
     if (!ativos.length) la.appendChild(el('div','vazio','Nenhum motorista aguardando.'));
-    ativos.forEach(function(c){ la.appendChild(card(c)); });
-    if (!hist.length) lh.appendChild(el('div','vazio','Sem registros ainda.'));
-    hist.forEach(function(c){ lh.appendChild(card(c)); });
+    ativos.forEach(function(c){ la.appendChild(card(c, true)); });
+    if (!hist.length) lh.appendChild(el('div','vazio', lista.length ? 'Nenhum registro com esses filtros.' : 'Sem registros ainda.'));
+    hist.slice(0, limiteHist).forEach(function(c){ lh.appendChild(card(c, false)); });
+    var restam = hist.length - limiteHist;
+    $('btn-mais').classList.toggle('oculto', restam <= 0);
+    if (restam > 0) $('btn-mais').textContent = 'Mostrar mais (' + restam + ' restantes)';
+    $('cont-hist').textContent = '— ' + hist.length + (hist.length === 1 ? ' registro' : ' registros') + (hist.length !== lista.length ? ' de ' + lista.length : '');
     var esperando = lista.filter(function(c){ return c.status==='aguardando'; }).length;
     document.title = (esperando ? '('+esperando+') ' : '') + tituloBase;
   }
 
   function carregar(){ return api('/api/chegadas').then(function(l){ lista = l; render(); }); }
   setInterval(function(){ if (!$('app').classList.contains('oculto')) render(); }, 30000);
+  document.addEventListener('focusout', function(){
+    if (renderPendente) setTimeout(function(){ if (renderPendente && !digitando()) render(); }, 800);
+  });
+
+  var IDS_FILTRO = ['flt-busca','flt-status','flt-carga','flt-de','flt-ate'];
+  IDS_FILTRO.forEach(function(id){
+    $(id).addEventListener(id === 'flt-busca' ? 'input' : 'change', function(){ limiteHist = 30; render(); });
+  });
+  $('flt-limpar').addEventListener('click', function(){ IDS_FILTRO.forEach(function(id){ $(id).value = ''; }); limiteHist = 30; render(); });
+  $('btn-mais').addEventListener('click', function(){ limiteHist += 30; render(); });
+
+  /* ---- Exportar planilha (CSV) do que está filtrado: serve também de cópia de segurança ---- */
+  function celula(v){
+    v = (v == null ? '' : String(v)).replace(/\r?\n/g, ' ');
+    if (/^[=+\-@\t]/.test(v)) v = "'" + v;              // evita que o Excel execute texto como fórmula
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+  function horaOuVazio(iso){ return iso ? hora(iso) : ''; }
+  function exportarCsv(){
+    var cab = ['Data','Hora chegada','Fornecedor','Motorista','Telefone','Placa','Tipo de carga','Quantidade','Status','Em tratativa às','Liberado às','Finalizado às','Saiu às','Distância da loja (m)','Recado'];
+    var linhas = [cab].concat(filtrados().map(function(c){
+      return [
+        new Date(c.chegadaEm).toLocaleDateString('pt-BR',{timeZone:TZ}), hora(c.chegadaEm), c.fornecedor, c.motorista, fmtTel(c.telefone), c.placa,
+        c.tipoCarga === 'palete' ? 'Palete' : (c.tipoCarga === 'volumes' ? 'Volumes' : ''), c.quantidade || '', ROTULO[c.status] || c.status,
+        horaOuVazio(c.tratativaEm), horaOuVazio(c.liberadoEm), horaOuVazio(c.finalizadoEm), horaOuVazio(c.desistiuEm),
+        typeof c.distanciaM === 'number' ? c.distanciaM : '', c.recado || ''
+      ];
+    }));
+    var csv = '﻿' + linhas.map(function(l){ return l.map(celula).join(';'); }).join('\r\n');
+    var url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+    var a = document.createElement('a');
+    a.href = url; a.download = 'portaria-historico-' + new Date().toLocaleDateString('sv-SE',{timeZone:TZ}) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+  }
+  $('btn-csv').addEventListener('click', exportarCsv);
 
   /* ---- Som ---- */
   function prepararAudio(){

@@ -46,9 +46,9 @@ function save() {
     } catch (e) { console.error('Falha ao salvar:', e.message); }
   }, 200);
 }
+/* O histórico NUNCA é apagado: todos os registros ficam guardados.
+   Aqui só se limpa o cadastro de aviso de celulares cujo registro não existe mais. */
 function prune() {
-  const limite = Date.now() - 30 * 24 * 3600 * 1000;
-  db.chegadas = db.chegadas.filter(c => new Date(c.chegadaEm).getTime() > limite);
   const ids = new Set(db.chegadas.map(c => c.id));
   for (const id of Object.keys(db.subsMot)) if (!ids.has(id)) delete db.subsMot[id];
 }
@@ -174,7 +174,18 @@ if (PUBLIC_DIR === __dirname) {
 app.get('/', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
 
 const limpar = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
-const visaoPublica = c => ({ id: c.id, status: c.status, chegadaEm: c.chegadaEm, motorista: c.motorista, placa: c.placa });
+const visaoPublica = c => ({
+  id: c.id, status: c.status, chegadaEm: c.chegadaEm, motorista: c.motorista, placa: c.placa,
+  tipoCarga: c.tipoCarga, quantidade: c.quantidade,
+  recado: c.recado, recadoEm: c.recadoEm        // recado do faturamento (só leitura para o motorista)
+});
+function textoCarga(c) {
+  if (c.tipoCarga !== 'palete' && c.tipoCarga !== 'volumes') return '';
+  const q = Number(c.quantidade) || 0;
+  const nome = c.tipoCarga === 'palete' ? (q === 1 ? 'palete' : 'paletes') : (q === 1 ? 'volume' : 'volumes');
+  return q ? `${q} ${nome}` : (c.tipoCarga === 'palete' ? 'palete' : 'volumes');
+}
+const ATIVOS = ['aguardando', 'tratativa', 'descarregando'];
 
 /* Motorista: cadastra a chegada */
 app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
@@ -188,6 +199,14 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
   if (motorista.length < 3) return res.status(400).json({ erro: 'Informe o nome do motorista.' });
   if (telefone.length < 10 || telefone.length > 11) return res.status(400).json({ erro: 'Telefone inválido. Use DDD + número.' });
   if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) return res.status(400).json({ erro: 'Placa inválida. Exemplo: ABC1D23 ou ABC1234.' });
+
+  // tipo de carga: palete ou volumes, com a quantidade
+  const tipoCarga = String(b.tipoCarga || '');
+  const quantidade = Number.parseInt(b.quantidade, 10);
+  if (tipoCarga !== 'palete' && tipoCarga !== 'volumes') return res.status(400).json({ erro: 'Informe se a carga é palete ou volumes.' });
+  if (!Number.isInteger(quantidade) || quantidade < 1 || quantidade > 999) {
+    return res.status(400).json({ erro: `Informe a quantidade de ${tipoCarga === 'palete' ? 'paletes' : 'volumes'} (de 1 a 999).` });
+  }
 
   // confirma que o aparelho está nos arredores da loja
   let distanciaM = null;
@@ -207,13 +226,14 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
   }
 
   // evita cadastro duplicado da mesma placa enquanto ainda está na fila
-  const existente = db.chegadas.find(c => c.placa === placa && (c.status === 'aguardando' || c.status === 'descarregando')
+  const existente = db.chegadas.find(c => c.placa === placa && ATIVOS.includes(c.status)
     && Date.now() - new Date(c.chegadaEm).getTime() < 12 * 3600 * 1000);
   if (existente) return res.json(visaoPublica(existente));
 
   const c = {
     id: crypto.randomBytes(12).toString('hex'),
     fornecedor, motorista, telefone, placa,
+    tipoCarga, quantidade,                 // palete ou volumes + quantidade
     chegadaEm: new Date().toISOString(),   // data e hora automáticas, definidas pelo servidor
     distanciaM,                            // distância da loja no momento do aviso (m)
     status: 'aguardando'
@@ -224,7 +244,7 @@ app.post('/api/chegadas', limiter(10, 10 * 60 * 1000), (req, res) => {
   broadcast('chegada', c);
   notificar({
     titulo: '🚚 Motorista na guarita',
-    corpo: `${motorista} — ${fornecedor}\nPlaca ${placa}`,
+    corpo: `${motorista} — ${fornecedor}\nPlaca ${placa} · ${textoCarga(c)}`,
     tag: 'chegada-' + c.id
   });
   res.json(visaoPublica(c));
@@ -257,7 +277,7 @@ app.post('/api/chegadas/:id/push', limiter(20, 10 * 60 * 1000), (req, res) => {
 app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) => {
   const c = db.chegadas.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
-  if (c.status === 'aguardando') {
+  if (c.status === 'aguardando' || c.status === 'tratativa') {
     c.status = 'desistiu';
     c.desistiuEm = new Date().toISOString();
     delete db.subsMot[c.id];
@@ -288,28 +308,43 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.get('/api/chegadas', requireAdmin, (req, res) => {
-  const limite = Date.now() - 7 * 24 * 3600 * 1000;
-  const lista = db.chegadas
-    .filter(c => new Date(c.chegadaEm).getTime() > limite)
-    .sort((a, b) => b.chegadaEm.localeCompare(a.chegadaEm));
-  res.json(lista);
+  // histórico completo, sem limite de dias (mais recentes primeiro)
+  res.json(db.chegadas.slice().sort((a, b) => b.chegadaEm.localeCompare(a.chegadaEm)));
 });
 
 app.post('/api/chegadas/:id/status', requireAdmin, (req, res) => {
   const c = db.chegadas.find(x => x.id === req.params.id);
   if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
   const novo = req.body && req.body.status;
-  if (!['descarregando', 'finalizado'].includes(novo)) return res.status(400).json({ erro: 'status_invalido' });
+  if (!['tratativa', 'descarregando', 'finalizado'].includes(novo)) return res.status(400).json({ erro: 'status_invalido' });
   if (c.status === 'desistiu') return res.status(409).json({ erro: 'O motorista já foi embora.' });
+  if (c.status === 'finalizado') return res.status(409).json({ erro: 'Este recebimento já foi finalizado.' });
+  if (novo === 'tratativa' && c.status !== 'aguardando') return res.status(409).json({ erro: 'Só dá para marcar "nota em tratativa" de quem está aguardando.' });
   c.status = novo;
-  c[novo === 'descarregando' ? 'liberadoEm' : 'finalizadoEm'] = new Date().toISOString();
+  c[{ tratativa: 'tratativaEm', descarregando: 'liberadoEm', finalizado: 'finalizadoEm' }[novo]] = new Date().toISOString();
   save();
   broadcast('atualizacao', c);
-  if (novo === 'descarregando') {
+  if (novo === 'tratativa') {
+    notificarMotorista(c.id, { titulo: '📋 Notas em tratativa', corpo: 'Estamos trabalhando nas suas notas fiscais para seguir com o recebimento. Continue aguardando.' });
+  } else if (novo === 'descarregando') {
     notificarMotorista(c.id, { titulo: '✅ Liberado para descarga', corpo: 'Siga as orientações da equipe de recebimento.' });
   } else {
     notificarMotorista(c.id, { titulo: '🏁 Recebimento finalizado', corpo: 'Obrigado! Boa viagem.' }).then(() => { delete db.subsMot[c.id]; save(); });
   }
+  res.json(c);
+});
+
+/* Faturamento: recado de uma via para o motorista (ele só lê; não existe resposta nem conversa) */
+app.post('/api/chegadas/:id/recado', requireAdmin, (req, res) => {
+  const c = db.chegadas.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ erro: 'nao_encontrado' });
+  if (!ATIVOS.includes(c.status)) return res.status(409).json({ erro: 'O motorista já saiu ou o recebimento terminou.' });
+  const texto = String((req.body && req.body.texto) || '').replace(/\r/g, '').trim().slice(0, 500);
+  if (texto) { c.recado = texto; c.recadoEm = new Date().toISOString(); }
+  else { delete c.recado; delete c.recadoEm; }
+  save();
+  broadcast('atualizacao', c);
+  if (texto) notificarMotorista(c.id, { titulo: '📢 Recado do faturamento', corpo: texto.slice(0, 140) });
   res.json(c);
 });
 
