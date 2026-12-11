@@ -175,6 +175,10 @@
       <span class="hora">HORA:</span> <span class="campo p2" id="f-hh"></span> : <span class="campo p2" id="f-mm"></span>
     </td></tr>
     <tr><td class="rot">Placa:</td><td><span class="campo p4" id="f-pl1"></span> - <span class="campo p4" id="f-pl2"></span></td></tr>
+    <tr><td class="rot">Quantidade:</td><td>
+      <span class="hora" style="margin-left:0">PALETE:</span> <span class="campo p4" id="f-pal"></span>
+      <span class="hora">VOLUMES:</span> <span class="campo p4" id="f-vol"></span>
+    </td></tr>
   </table>
 </div>
 
@@ -342,6 +346,8 @@
     $('f-hh').textContent  = p.hour; $('f-mm').textContent  = p.minute;
     $('f-pl1').textContent = c.placa.slice(0,3);
     $('f-pl2').textContent = c.placa.slice(3);
+    $('f-pal').textContent = c.tipoCarga === 'palete'  ? String(c.quantidade || '') : '';
+    $('f-vol').textContent = c.tipoCarga === 'volumes' ? String(c.quantidade || '') : '';
     var nome = ('Motorista ' + c.motorista + ' ' + c.placa).replace(/[^\wÀ-ÿ \-]/g,'').trim();
     imprimir('ficha', nome);
   }
