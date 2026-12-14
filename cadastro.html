@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<link rel="icon" href="/icon-192.png">
+<title>Cadastre sua loja — Aviso de chegada de motoristas</title>
+<style>
+  :root{--verde:#14532d;--verde2:#166534;--borda:#d1d5db;--texto:#111827;--cinza:#6b7280;--erro:#b91c1c}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f6;color:var(--texto)}
+  header{background:var(--verde);color:#fff;padding:22px 16px;text-align:center}
+  header h1{margin:0 0 6px;font-size:1.4rem}
+  header p{margin:0;opacity:.9}
+  main{max-width:520px;margin:0 auto;padding:14px}
+  .card{background:#fff;border-radius:14px;padding:18px;box-shadow:0 1px 6px rgba(0,0,0,.08);margin-bottom:12px}
+  .beneficios{list-style:none;padding:0;margin:0}
+  .beneficios li{padding:6px 0;line-height:1.4}
+  label{display:block;font-weight:600;margin:14px 0 4px;font-size:.95rem}
+  input{width:100%;font:inherit;font-size:1.05rem;padding:12px;border:1.5px solid var(--borda);border-radius:10px;background:#fff}
+  input:focus{outline:2px solid var(--verde2);border-color:var(--verde2)}
+  .dica{font-size:.85rem;color:var(--cinza);margin:4px 0 0}
+  button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:13px 16px;cursor:pointer}
+  .primario{background:var(--verde2);color:#fff;width:100%;font-size:1.1rem;margin-top:18px}
+  .neutro{background:#fff;color:var(--texto);border:1.5px solid var(--borda);width:100%;margin-top:8px}
+  button:disabled{opacity:.55}
+  .erro{color:var(--erro);min-height:1.3em;margin-top:10px;font-weight:600}
+  a{color:var(--verde2)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚚 Aviso de chegada de motoristas</h1>
+  <p>Cadastre a sua loja</p>
+</header>
+<main>
+  <div class="card">
+    <ul class="beneficios">
+      <li>📲 O motorista escaneia o QR Code e você é avisado na hora, no PC e no celular.</li>
+      <li>📍 O motorista só consegue avisar a chegada a até <b>250 metros da guarita</b> (nada de foto do QR para dar entrada de longe).</li>
+      <li>🏪 Cada loja tem a sua guarita, o seu painel e a sua senha. Uma loja nunca vê os dados da outra.</li>
+      <li>📋 Histórico completo, filtros e ficha “Dados do motorista” para imprimir.</li>
+    </ul>
+  </div>
+  <form class="card" id="form" novalidate autocomplete="on">
+    <label for="nome">Nome do supermercado</label>
+    <input id="nome" required maxlength="80" placeholder="Ex.: Supermercado Boa Compra – Loja 02">
+    <label for="cnpj">CNPJ</label>
+    <input id="cnpj" required inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00">
+    <label for="cidade">Cidade</label>
+    <input id="cidade" required maxlength="60" autocomplete="address-level2">
+    <label for="responsavel">Seu nome (responsável)</label>
+    <input id="responsavel" required maxlength="80" autocomplete="name">
+    <label for="telefone">Telefone / WhatsApp</label>
+    <input id="telefone" required inputmode="tel" maxlength="16" placeholder="(79) 99999-9999" autocomplete="tel">
+    <label for="email">E-mail <span style="font-weight:400;color:var(--cinza)">(opcional)</span></label>
+    <input id="email" type="email" maxlength="100" autocomplete="email">
+    <label for="senha">Crie uma senha para o painel</label>
+    <input id="senha" type="password" minlength="6" maxlength="64" autocomplete="new-password" placeholder="Mínimo 6 caracteres">
+    <p class="dica">Esta senha é do faturamento da loja. Guarde-a bem.</p>
+
+    <label>Localização da guarita</label>
+    <button class="neutro" id="btn-local" type="button" style="margin-top:0">📍 Estou na portaria agora — usar minha localização</button>
+    <p class="dica" id="dica-local">Faça agora se estiver na guarita, com o celular. Se estiver de longe, cadastre e defina depois pelo painel: <b>os motoristas só conseguem avisar depois que a guarita for definida.</b></p>
+
+    <div class="erro" id="erro" role="alert"></div>
+    <button class="primario" id="enviar" type="submit">Cadastrar loja</button>
+    <p class="dica" style="text-align:center;margin-top:14px">Já tem cadastro? <a href="/admin">Entrar no painel</a></p>
+  </form>
+</main>
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var loc = null;
+  $('cnpj').addEventListener('input', function(e){
+    var d = e.target.value.replace(/\D/g,'').slice(0,14);
+    var o = d.replace(/^(\d{2})(\d)/,'$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/,'$1.$2.$3').replace(/\.(\d{3})(\d)/,'.$1/$2').replace(/(\d{4})(\d)/,'$1-$2');
+    e.target.value = o;
+  });
+  $('btn-local').addEventListener('click', function(){
+    if (!navigator.geolocation) { $('dica-local').textContent = 'Este aparelho não permite localização.'; return; }
+    $('dica-local').textContent = 'Obtendo a localização...';
+    navigator.geolocation.getCurrentPosition(function(p){
+      if (p.coords.accuracy > 100) { $('dica-local').textContent = 'Sinal fraco ('+Math.round(p.coords.accuracy)+' m). Use o celular, em local aberto, na portaria. Ou pule e defina depois.'; return; }
+      loc = { lat:p.coords.latitude, lon:p.coords.longitude };
+      $('dica-local').textContent = '✅ Localização da portaria capturada.';
+      $('btn-local').textContent = '✅ Localização capturada';
+    }, function(){ $('dica-local').textContent = 'Não foi possível obter a localização. Permita o acesso ou pule esta etapa.'; }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
+  });
+  $('form').addEventListener('submit', function(e){
+    e.preventDefault(); $('erro').textContent = '';
+    var corpo = { nome:$('nome').value, cnpj:$('cnpj').value, cidade:$('cidade').value, responsavel:$('responsavel').value,
+                  telefone:$('telefone').value, email:$('email').value, senha:$('senha').value };
+    if (loc) { corpo.lat = loc.lat; corpo.lon = loc.lon; }
+    $('enviar').disabled = true; $('enviar').textContent = 'Criando...';
+    fetch('/api/cadastro',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(corpo)})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(x){
+        if (!x.ok) { $('erro').textContent = x.j.erro || 'Não foi possível cadastrar.'; return; }
+        try { localStorage.setItem('lojaSlug', x.j.slug); } catch(e){}
+        location.href = '/admin/' + x.j.slug;
+      })
+      .catch(function(){ $('erro').textContent = 'Sem conexão. Verifique a internet e tente de novo.'; })
+      .finally(function(){ $('enviar').disabled = false; $('enviar').textContent = 'Cadastrar loja'; });
+  });
+})();
+</script>
+</body>
+</html>

@@ -65,12 +65,35 @@
   #login input{width:100%;font-size:1.1rem;padding:14px;border:1.5px solid #d1d5db;border-radius:10px;margin:10px 0}
   #login .erro{color:var(--erro);min-height:1.3em}
   .oculto{display:none!important}
+  .faixa{background:#fffbeb;border:1.5px solid #f59e0b;color:#78350f;padding:10px 12px;border-radius:10px;margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .faixa.ok{background:#f0fdf4;border-color:#86efac;color:#14532d}
+  .faixa span{flex:1;min-width:200px}
+  .faixa button{padding:7px 12px}
+  #pagar{max-width:480px;margin:5vh auto;padding:0 14px}
+  #pagar .painel{text-align:center}
+  #pagar h2{text-transform:none;font-size:1.3rem;margin:0 0 8px;color:var(--texto)}
+  #pg-qr svg{width:240px;height:240px}
+  #pg-copia{width:100%;font-size:.78rem;padding:8px;border:1.5px solid #d1d5db;border-radius:8px;margin:8px 0;resize:none}
+  #pg-pedido{background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:10px;margin:12px 0;text-align:left}
+  #pg-cod{font-size:1.5rem;font-weight:800;letter-spacing:.08em}
   /* cartaz para imprimir */
   #cartaz,#ficha{display:none}
-  #cartaz{text-align:center;padding:30px;font-family:system-ui,sans-serif}
-  #cartaz h1{font-size:44px;margin:0 0 6px}
-  #cartaz p{font-size:26px;margin:6px 0}
-  #cartaz svg{width:520px;height:520px;margin:20px auto;display:block}
+  /* cartaz do QR Code (A4 inteiro) */
+  #cartaz{box-sizing:border-box;page:cartaz;font-family:Arial,Helvetica,sans-serif;color:#111;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #cartaz .c-topo{font-size:5.4mm;font-weight:700;letter-spacing:.9mm;color:#14532d;border-bottom:.9mm solid #14532d;padding-bottom:2.5mm}
+  #cartaz .c-faixa{background:#14532d;color:#fff;border-radius:7mm;padding:6mm 4mm 7mm}
+  #cartaz .c-peq{font-size:7mm;font-weight:700;letter-spacing:.4mm}
+  #cartaz .c-grande{font-size:26mm;line-height:.98;font-weight:900;text-transform:uppercase;margin-top:2mm}
+  #cartaz .c-grande span{color:#facc15}
+  #cartaz .c-seta{line-height:0}
+  #cartaz .c-seta svg{width:34mm;height:15mm}
+  #cartaz .c-moldura{width:126mm;margin:0 auto;padding:5mm;border:2.4mm solid #14532d;border-radius:8mm;background:#fff}
+  #cartaz #cartaz-qr svg{display:block;width:100%;height:auto}
+  #cartaz .c-legenda{font-size:6.2mm;font-weight:800;color:#14532d}
+  #cartaz .c-passos{display:flex;gap:5mm;margin:0;padding:0;list-style:none}
+  #cartaz .c-passos li{flex:1;background:#f0fdf4;border:.6mm solid #86efac;border-radius:4mm;padding:4mm 3mm;font-size:5mm;font-weight:700;line-height:1.25}
+  #cartaz .c-passos b{display:block;width:11mm;height:11mm;line-height:11mm;border-radius:50%;background:#14532d;color:#fff;font-size:6.5mm;margin:0 auto 2mm}
+  #cartaz .c-rodape{font-size:4.6mm;font-weight:700;color:#374151}
 
   /* ficha "DADOS DO MOTORISTA" (igual ao formulário de papel) */
   #ficha{font-family:Arial,Helvetica,sans-serif;color:#000}
@@ -88,7 +111,8 @@
     @page{size:A4;margin:15mm}
     body{background:#fff}
     body>*{display:none!important}
-    body[data-imprimir="cartaz"] #cartaz{display:block!important}
+    @page cartaz{size:A4 portrait;margin:8mm}
+    body[data-imprimir="cartaz"] #cartaz{display:flex!important;flex-direction:column;justify-content:space-between;height:279mm;overflow:hidden}
     body[data-imprimir="ficha"] #ficha{display:block!important}
   }
 </style>
@@ -97,20 +121,49 @@
 
 <div id="login" class="oculto">
   <h2 style="margin:0;text-transform:none;font-size:1.3rem">🔒 Painel do faturamento</h2>
+  <p id="login-loja" style="margin:6px 0 0;color:var(--cinza)"></p>
   <form id="form-login">
+    <input id="slug-in" class="oculto" type="text" placeholder="Código da loja (vazio = loja principal)" autocapitalize="none" autocomplete="off">
     <input id="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
     <div class="erro" id="erro-login"></div>
     <button class="btn" style="width:100%" type="submit">Entrar</button>
   </form>
+  <p class="dica" style="text-align:center;margin-top:14px">Supermercado novo? <a class="link" href="/cadastro">Cadastre e teste grátis</a></p>
+</div>
+
+<div id="pagar" class="oculto">
+  <div class="painel">
+    <h2 id="pg-titulo">Assinatura</h2>
+    <p id="pg-msg" style="margin:0 0 12px"></p>
+    <div id="pg-pix" class="oculto">
+      <div id="pg-qr"></div>
+      <p class="info" style="margin:4px 0"><b>Valor:</b> <span id="pg-valor"></span> <span id="pg-nome-bloco"> · <b>Favorecido:</b> <span id="pg-nome"></span></span></p>
+      <textarea id="pg-copia" rows="4" readonly></textarea>
+      <button class="btn sec" id="pg-copiar" type="button">📋 Copiar Pix copia e cola</button>
+    </div>
+    <p id="pg-sempix" class="oculto dica">O Pix ainda não foi configurado. Entre em contato para pagar.</p>
+    <p id="pg-contato" class="oculto dica"></p>
+    <div id="pg-pedido" class="oculto">
+      Pedido enviado! Seu código: <div id="pg-cod"></div>
+      <div class="dica">Assim que o pagamento for conferido, o painel é liberado sozinho por mais 30 dias. Esta tela atualiza automaticamente.</div>
+    </div>
+    <div class="acoes" style="justify-content:center;margin-top:14px">
+      <button class="btn" id="pg-paguei" type="button">✅ Já fiz o pagamento</button>
+      <button class="btn sec oculto" id="pg-voltar" type="button">Voltar ao painel</button>
+    </div>
+    <p class="dica"><a class="link" href="#" id="pg-sair">Sair</a></p>
+  </div>
 </div>
 
 <div id="app" class="oculto">
   <header>
-    <h1>🚚 Portaria — chegadas</h1>
+    <h1>🚚 <span id="h-loja">Portaria</span> — chegadas</h1>
     <span class="pill" id="pill-live">conectando...</span>
     <span class="pill" id="pill-notif">avisos desligados</span>
   </header>
   <main>
+    <div id="faixa-assin" class="faixa oculto"><span id="faixa-assin-txt"></span><button class="btn" id="btn-assin" type="button">Ver assinatura / pagar</button></div>
+    <div id="faixa-local" class="faixa oculto"><span>📍 <b>Falta definir a localização da guarita.</b> Enquanto isso os motoristas NÃO conseguem avisar a chegada. Vá até a guarita com o celular e toque em “Definir localização da portaria” (no fim desta página). Depois, só quem estiver a até 250 m consegue avisar.</span></div>
     <div class="barra">
       <button class="btn" id="btn-ativar">🔔 Ativar avisos neste aparelho</button>
       <button class="btn sec" id="btn-teste">Testar aviso</button>
@@ -156,7 +209,8 @@
         <div>
           <p style="margin:0 0 8px">O motorista escaneia este código e já abre o formulário.</p>
           <p class="info" style="margin:0"><b>Endereço:</b> <span id="url-motorista"></span></p>
-          <div class="acoes"><button class="btn" id="btn-imprimir">🖨️ Imprimir cartaz</button></div>
+          <div class="acoes"><button class="btn" id="btn-imprimir">🖨️ Imprimir cartaz</button><button class="btn sec" id="btn-local" type="button">📍 Definir localização da portaria</button></div>
+          <p class="dica" id="dica-local">Use no celular, parado na guarita: só quem estiver perto deste ponto consegue avisar a chegada.</p>
         </div>
       </div>
     </div>
@@ -183,10 +237,20 @@
 </div>
 
 <div id="cartaz">
-  <h1>Chegou para entregar?</h1>
-  <p>Escaneie o QR Code e preencha seus dados</p>
-  <div id="cartaz-qr"></div>
-  <p>Aguarde no veículo. O recebimento será avisado.</p>
+  <div class="c-topo">RECEBIMENTO DE MERCADORIAS</div>
+  <div class="c-faixa">
+    <div class="c-peq">MOTORISTA, CHEGOU PARA ENTREGAR?</div>
+    <div class="c-grande">AVISE QUE<br><span>CHEGOU</span></div>
+  </div>
+  <div class="c-seta"><svg viewBox="0 0 100 40" aria-hidden="true"><polygon points="0,0 50,40 100,0 78,0 50,24 22,0" fill="#14532d"/></svg></div>
+  <div class="c-moldura"><div id="cartaz-qr"></div></div>
+  <div class="c-legenda">Aponte a câmera do celular para o QR Code</div>
+  <ol class="c-passos">
+    <li><b>1</b>Escaneie o QR Code com a câmera do celular</li>
+    <li><b>2</b>Preencha seus dados e permita a localização</li>
+    <li><b>3</b>Aguarde no veículo: o recebimento será avisado</li>
+  </ol>
+  <div class="c-rodape">Não precisa instalar nada · O aviso só funciona dentro da loja</div>
 </div>
 
 <script>
@@ -198,6 +262,9 @@
   var audioCtx = null;
   var tituloBase = document.title;
   var sse = null;
+  var mSlug = location.pathname.match(/^\/admin\/([a-z0-9-]+)/);
+  var SLUG = mSlug ? mSlug[1] : '';
+  var pagarTimer = null;
 
   function fmt(iso){ var d=new Date(iso); return d.toLocaleDateString('pt-BR',{timeZone:TZ})+' '+d.toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
   function hora(iso){ return new Date(iso).toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
@@ -217,26 +284,113 @@
     if (opts.body && typeof opts.body !== 'string') { opts.body = JSON.stringify(opts.body); opts.headers = {'Content-Type':'application/json'}; }
     return fetch(url, opts).then(function(r){
       if (r.status === 401) { mostrarLogin(); throw new Error('401'); }
+      if (r.status === 402) { abrirPagamento(false); throw new Error('402'); }
       return r.json().then(function(j){ if (!r.ok) throw new Error(j.erro || 'erro'); return j; });
     });
   }
 
   /* ---- Login ---- */
-  function mostrarLogin(){ $('app').classList.add('oculto'); $('login').classList.remove('oculto'); if (sse) { sse.close(); sse = null; } }
+  function mostrarLogin(){
+    $('app').classList.add('oculto'); $('pagar').classList.add('oculto'); $('login').classList.remove('oculto');
+    if (sse) { sse.close(); sse = null; }
+    clearInterval(pagarTimer);
+    if (SLUG) {
+      fetch('/api/loja/'+SLUG).then(function(r){ return r.json(); }).then(function(j){ $('login-loja').textContent = j.nome ? j.nome+(j.cidade?' · '+j.cidade:'') : (j.erro||''); }).catch(function(){});
+    } else {
+      $('slug-in').classList.remove('oculto');
+      try { $('slug-in').value = localStorage.getItem('lojaSlug') || ''; } catch(e){}
+    }
+  }
   $('form-login').addEventListener('submit', function(e){
     e.preventDefault(); $('erro-login').textContent='';
-    fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({senha:$('senha').value})})
-      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'Erro'); }); })
-      .then(iniciar).catch(function(err){ $('erro-login').textContent = err.message; });
+    var slug = SLUG || $('slug-in').value.trim().toLowerCase();
+    fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({senha:$('senha').value, slug:slug})})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'Erro'); return j; }); })
+      .then(function(j){ try { localStorage.setItem('lojaSlug', j.slug||''); } catch(e){} entrar(); })
+      .catch(function(err){ $('erro-login').textContent = err.message; });
   });
-  $('btn-sair').addEventListener('click', function(e){ e.preventDefault(); fetch('/api/logout',{method:'POST',credentials:'same-origin'}).then(function(){ location.reload(); }); });
+  function sair(e){ e.preventDefault(); fetch('/api/logout',{method:'POST',credentials:'same-origin'}).then(function(){ location.reload(); }); }
+  $('btn-sair').addEventListener('click', sair);
+  $('pg-sair').addEventListener('click', sair);
+
+  /* ---- Assinatura / pagamento ---- */
+  function dataBr(iso){ return new Date(iso).toLocaleDateString('pt-BR',{timeZone:TZ}); }
+  function preencherPagamento(a, voluntario){
+    $('pg-titulo').textContent = a.ativa ? 'Assinatura' : (a.motivo==='bloqueada' ? 'Acesso suspenso' : (a.emTeste ? 'Seu teste grátis terminou' : 'Sua assinatura venceu'));
+    var msg;
+    if (a.motivo==='bloqueada') msg = 'O acesso desta loja está suspenso. Fale com o suporte.';
+    else if (a.ativa) msg = (a.emTeste ? 'Teste grátis' : 'Assinatura ativa')+' até '+dataBr(a.venceEm)+' ('+a.diasRestantes+' dia'+(a.diasRestantes===1?'':'s')+'). Para continuar sem interrupção, pague pelo Pix abaixo.';
+    else msg = 'Para voltar a usar o painel e o QR Code, faça o pagamento pelo Pix abaixo. O histórico de todos os motoristas continua guardado.';
+    $('pg-msg').textContent = msg;
+    var temPix = !!a.pixCopiaCola && a.motivo!=='bloqueada';
+    $('pg-pix').classList.toggle('oculto', !temPix);
+    $('pg-sempix').classList.toggle('oculto', temPix || a.motivo==='bloqueada');
+    if (temPix) {
+      $('pg-qr').innerHTML = a.pixQr || '';       // SVG gerado pelo próprio servidor
+      $('pg-valor').textContent = a.valor || 'conforme combinado';
+      $('pg-nome').textContent = a.pixNome || '';
+      $('pg-nome-bloco').classList.toggle('oculto', !a.pixNome);
+      $('pg-copia').value = a.pixCopiaCola;
+    }
+    $('pg-contato').textContent = a.contato ? 'Dúvidas: '+a.contato : '';
+    $('pg-contato').classList.toggle('oculto', !a.contato);
+    $('pg-paguei').classList.toggle('oculto', a.motivo==='bloqueada');
+    $('pg-voltar').classList.toggle('oculto', !a.ativa);
+    $('pg-pedido').classList.toggle('oculto', !a.pedido);
+    if (a.pedido) $('pg-cod').textContent = a.pedido.codigo;
+  }
+  function abrirPagamento(voluntario){
+    return fetch('/api/assinatura',{credentials:'same-origin'}).then(function(r){ if (r.status===401) { mostrarLogin(); throw new Error('401'); } return r.json(); }).then(function(a){
+      $('login').classList.add('oculto'); $('app').classList.add('oculto'); $('pagar').classList.remove('oculto');
+      if (sse) { sse.close(); sse = null; }
+      preencherPagamento(a, voluntario);
+      clearInterval(pagarTimer);
+      pagarTimer = setInterval(function(){
+        fetch('/api/assinatura',{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(function(n){
+          if (n.ativa && !a.ativa) { clearInterval(pagarTimer); entrar(); } else preencherPagamento(n, voluntario);
+        }).catch(function(){});
+      }, 15000);
+    }).catch(function(){});
+  }
+  $('btn-assin').addEventListener('click', function(){ abrirPagamento(true); });
+  $('pg-voltar').addEventListener('click', function(){ clearInterval(pagarTimer); entrar(); });
+  $('pg-copiar').addEventListener('click', function(){
+    var t = $('pg-copia'); t.select();
+    var ok = function(){ $('pg-copiar').textContent = '✅ Copiado!'; setTimeout(function(){ $('pg-copiar').textContent = '📋 Copiar Pix copia e cola'; }, 2000); };
+    if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(ok, function(){ document.execCommand('copy'); ok(); }); else { document.execCommand('copy'); ok(); }
+  });
+  $('pg-paguei').addEventListener('click', function(){
+    $('pg-paguei').disabled = true;
+    api('/api/assinatura/paguei',{method:'POST'}).then(function(r){
+      $('pg-pedido').classList.remove('oculto'); $('pg-cod').textContent = r.codigo;
+    }).catch(function(e){ if (e.message!=='401') alert(e.message); }).finally(function(){ $('pg-paguei').disabled = false; });
+  });
+  function faixas(a){
+    var f = $('faixa-assin');
+    if (a.gratuita || !a.ativa) { f.classList.add('oculto'); }
+    else {
+      var urgente = a.diasRestantes <= 5 || a.emTolerancia;
+      $('faixa-assin-txt').textContent = (a.emTolerancia ? 'Assinatura vencida em '+dataBr(a.venceEm)+' — pague para não perder o acesso.' :
+        (a.emTeste ? '🎁 Teste grátis: ' : 'Assinatura: ') + (a.diasRestantes===0 ? 'vence hoje' : 'faltam '+a.diasRestantes+' dia'+(a.diasRestantes===1?'':'s')) + ' (até '+dataBr(a.venceEm)+').');
+      f.classList.toggle('ok', !urgente); f.classList.remove('oculto');
+    }
+    $('faixa-local').classList.toggle('oculto', !!a.localDefinido);
+    if (a.nome) { $('h-loja').textContent = a.nome; document.title = 'Portaria — ' + a.nome; }
+  }
+  /* entra no painel (ou na tela de pagamento se a assinatura venceu) */
+  function entrar(){
+    return fetch('/api/assinatura',{credentials:'same-origin'}).then(function(r){
+      if (r.status===401) { mostrarLogin(); return; }
+      return r.json().then(function(a){ if (a.ativa) { $('pagar').classList.add('oculto'); iniciar(a); } else abrirPagamento(false); });
+    }).catch(mostrarLogin);
+  }
 
   /* ---- Render ---- */
   function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
   function linha(rot, val){ var d=el('div'); var b=el('b',null,rot+': '); d.appendChild(b); if (val instanceof Node) d.appendChild(val); else d.appendChild(document.createTextNode(val)); return d; }
 
   function setStatus(id, status){
-    api('/api/chegadas/'+id+'/status',{method:'POST',body:{status:status}}).catch(function(e){ alert(e.message); carregar(); });
+    api('/api/chegadas/'+id+'/status',{method:'POST',body:{status:status}}).catch(function(e){ if (e.message!=='401' && e.message!=='402') { alert(e.message); carregar(); } });
   }
 
   var rascunhos = {};     // texto digitado no recado de cada motorista (não se perde quando a lista atualiza)
@@ -519,9 +673,26 @@
       $('qr').innerHTML = q.svg;            // SVG gerado pelo próprio servidor
       $('cartaz-qr').innerHTML = q.svg;
       $('url-motorista').textContent = q.url;
+      var topo = document.querySelector('#cartaz .c-topo');
+      if (q.nome && topo) {
+        topo.textContent = q.nome.toUpperCase();
+        topo.style.fontSize = Math.max(3.4, Math.min(5.4, 175 / (q.nome.length * 1.0))) + 'mm';
+      }
     }).catch(function(){});
   }
   $('btn-imprimir').addEventListener('click', function(){ imprimir('cartaz', 'Cartaz QR Code portaria'); });
+  $('btn-local').addEventListener('click', function(){
+    if (!navigator.geolocation) { alert('Este aparelho não permite localização.'); return; }
+    if (!confirm('Você está AGORA parado na portaria/guarita da loja?\n\nA localização deste aparelho passará a ser o ponto da loja (só quem estiver a até 250 m consegue avisar a chegada).')) return;
+    var b = $('btn-local'); b.disabled = true; $('dica-local').textContent = 'Obtendo a localização...';
+    navigator.geolocation.getCurrentPosition(function(p){
+      api('/api/loja/local',{method:'POST',body:{lat:p.coords.latitude, lon:p.coords.longitude, precisao:p.coords.accuracy}}).then(function(){
+        $('dica-local').textContent = '✅ Localização da portaria salva.'; $('faixa-local').classList.add('oculto');
+      }).catch(function(e){ $('dica-local').textContent = e.message==='401'||e.message==='402' ? '' : e.message; }).finally(function(){ b.disabled = false; });
+    }, function(){
+      b.disabled = false; $('dica-local').textContent = 'Não foi possível obter a localização. Permita o acesso à localização para este site e tente de novo, de preferência pelo celular.';
+    }, { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
+  });
 
   /* Renova sozinho o cadastro do aparelho no servidor sempre que o painel abre.
      Assim, se o servidor reiniciou ou as chaves mudaram, os avisos voltam sem você precisar clicar em nada. */
@@ -549,14 +720,15 @@
   }
   document.addEventListener('visibilitychange', function(){ if (!document.hidden && !$('app').classList.contains('oculto')) reinscrever(); });
 
-  function iniciar(){
-    $('login').classList.add('oculto'); $('app').classList.remove('oculto');
+  function iniciar(a){
+    $('login').classList.add('oculto'); $('pagar').classList.add('oculto'); $('app').classList.remove('oculto');
+    if (a) faixas(a); else fetch('/api/assinatura',{credentials:'same-origin'}).then(function(r){ return r.json(); }).then(faixas).catch(function(){});
     estadoNotif(); reinscrever(); carregar().then(function(){ conectar(); carregarQr(); }).catch(function(){});
   }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function(){});
   // tenta entrar direto (cookie salvo); se não houver, mostra o login
-  fetch('/api/chegadas',{credentials:'same-origin'}).then(function(r){ if (r.ok) iniciar(); else mostrarLogin(); }).catch(mostrarLogin);
+  entrar();
 })();
 </script>
 </body>

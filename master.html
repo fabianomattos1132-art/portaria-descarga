@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1e293b">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon-192.png">
+<title>Painel mestre</title>
+<style>
+  :root{--verde:#14532d;--verde2:#166534;--borda:#e5e7eb;--texto:#111827;--cinza:#6b7280;--erro:#b91c1c;--ambar:#b45309}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f6;color:var(--texto)}
+  header{background:#1e293b;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  header h1{margin:0;font-size:1.15rem;flex:1}
+  .pill{font-size:.78rem;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.18)}
+  .pill.on{background:#22c55e;color:#052e16}
+  main{max-width:980px;margin:0 auto;padding:14px}
+  h2{font-size:1rem;margin:22px 0 10px;color:#374151;text-transform:uppercase;letter-spacing:.04em}
+  button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:9px 13px;cursor:pointer}
+  .btn{background:var(--verde2);color:#fff}
+  .btn.sec{background:#fff;color:var(--texto);border:1.5px solid #d1d5db}
+  .btn.perigo{background:#fff;color:var(--erro);border:1.5px solid var(--erro)}
+  .btn:disabled{opacity:.5}
+  .painel{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.08);border-left:6px solid #9ca3af}
+  .card.ativa{border-left-color:#22c55e}.card.vencida{border-left-color:#dc2626;background:#fef2f2}.card.bloqueada{border-left-color:#111827;background:#f3f4f6}
+  .card.pedido{border-left-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.35)}
+  .topo{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
+  .topo h3{margin:0;font-size:1.05rem}
+  .tag{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .t-ativa{background:#dcfce7;color:#166534}.t-teste{background:#dbeafe;color:#1e40af}.t-vencida{background:#fee2e2;color:#991b1b}.t-bloqueada{background:#e5e7eb;color:#111827}.t-gratis{background:#ede9fe;color:#5b21b6}
+  .info{margin:6px 0;line-height:1.6;font-size:.93rem}
+  .acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .ped{background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:8px 12px;margin-top:8px;font-weight:700}
+  input{font:inherit;padding:10px;border:1.5px solid #d1d5db;border-radius:10px;width:100%}
+  label{display:block;font-weight:600;margin:10px 0 4px;font-size:.9rem}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:560px){.grid{grid-template-columns:1fr}}
+  .dica{font-size:.85rem;color:var(--cinza);margin-top:8px}
+  #login{max-width:360px;margin:12vh auto;background:#fff;padding:22px;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+  #login input{margin:10px 0;font-size:1.1rem;padding:14px}
+  #login .erro{color:var(--erro);min-height:1.3em}
+  .oculto{display:none!important}
+  a{color:var(--verde2)}
+</style>
+</head>
+<body>
+<div id="login" class="oculto">
+  <h2 style="margin:0;text-transform:none;font-size:1.3rem">🔐 Painel mestre</h2>
+  <form id="form-login">
+    <input id="senha" type="password" placeholder="Senha mestre" autocomplete="current-password" required>
+    <div class="erro" id="erro-login"></div>
+    <button class="btn" style="width:100%" type="submit">Entrar</button>
+  </form>
+</div>
+
+<div id="app" class="oculto">
+  <header>
+    <h1>🔐 Painel mestre — supermercados</h1>
+    <span class="pill" id="pill-notif">avisos desligados</span>
+  </header>
+  <main>
+    <div class="acoes" style="margin-top:0">
+      <button class="btn" id="btn-ativar" type="button">🔔 Ativar avisos neste aparelho</button>
+      <button class="btn sec" id="btn-teste" type="button">Testar aviso</button>
+      <a class="btn sec" style="text-decoration:none;padding:9px 13px;border-radius:10px;border:1.5px solid #d1d5db;color:var(--texto);font-weight:600" href="/cadastro" target="_blank">Link de cadastro</a>
+    </div>
+    <p class="dica">Você é avisado aqui quando um supermercado se cadastra ou diz que pagou.</p>
+
+    <h2>Liberar por código</h2>
+    <div class="painel">
+      <form id="form-codigo" class="acoes" style="margin:0">
+        <input id="codigo" placeholder="Código do pedido (ex.: BOA-4821)" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:200px">
+        <button class="btn" type="submit">Liberar +30 dias</button>
+      </form>
+      <div class="dica" id="msg-codigo"></div>
+    </div>
+
+    <h2>Supermercados <span id="cont" style="font-weight:400;text-transform:none;color:var(--cinza)"></span></h2>
+    <input id="busca" type="search" placeholder="Buscar por nome, cidade, CNPJ ou responsável" style="margin-bottom:10px">
+    <div id="lista"></div>
+
+    <h2>Pix e prazos</h2>
+    <form class="painel" id="form-cfg">
+      <div class="grid">
+        <div><label for="c-valor">Valor mensal (texto mostrado ao cliente)</label><input id="c-valor" maxlength="40" placeholder="Ex.: R$ 99,00 por mês"></div>
+        <div><label for="c-nome">Nome de quem recebe o Pix</label><input id="c-nome" maxlength="60"></div>
+        <div><label for="c-teste">Dias de teste grátis</label><input id="c-teste" type="number" min="1" max="365"></div>
+        <div><label for="c-tol">Dias de tolerância após vencer</label><input id="c-tol" type="number" min="0" max="30"></div>
+      </div>
+      <label for="c-contato">Seu contato (aparece para o cliente)</label>
+      <input id="c-contato" maxlength="60" placeholder="Ex.: WhatsApp (79) 99999-9999">
+      <label for="c-pix">Pix “copia e cola” (o QR Code é gerado a partir dele)</label>
+      <input id="c-pix" placeholder="00020126... (cole aqui o código copia e cola do seu Pix)">
+      <div class="acoes"><button class="btn" type="submit">Salvar</button><span class="dica" id="msg-cfg" style="align-self:center"></span></div>
+    </form>
+    <p class="dica"><a href="#" id="btn-sair">Sair do painel mestre</a></p>
+  </main>
+</div>
+
+<script>
+(function(){
+  var TZ='America/Sao_Paulo';
+  var $=function(id){return document.getElementById(id);};
+  var lojas=[], cfg={};
+  function api(url,opts){
+    opts=opts||{}; opts.credentials='same-origin';
+    if (opts.body && typeof opts.body!=='string'){ opts.body=JSON.stringify(opts.body); opts.headers={'Content-Type':'application/json'}; }
+    return fetch(url,opts).then(function(r){
+      if (r.status===401){ mostrarLogin(); throw new Error('401'); }
+      return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'erro'); return j; });
+    });
+  }
+  function dataBr(iso){ return new Date(iso).toLocaleDateString('pt-BR',{timeZone:TZ}); }
+  function dataHora(iso){ var d=new Date(iso); return d.toLocaleDateString('pt-BR',{timeZone:TZ})+' '+d.toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
+  function el(tag,cls,txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+  function fmtTel(t){ t=String(t||''); return t.length===11?'('+t.slice(0,2)+') '+t.slice(2,7)+'-'+t.slice(7):(t.length===10?'('+t.slice(0,2)+') '+t.slice(2,6)+'-'+t.slice(6):t); }
+  function fmtCnpj(c){ c=String(c||''); return c.length===14?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):c; }
+  function norm(s){ return String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+
+  function mostrarLogin(){ $('app').classList.add('oculto'); $('login').classList.remove('oculto'); }
+  $('form-login').addEventListener('submit',function(e){
+    e.preventDefault(); $('erro-login').textContent='';
+    fetch('/api/master/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({senha:$('senha').value})})
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'Erro'); }); })
+      .then(iniciar).catch(function(err){ $('erro-login').textContent=err.message; });
+  });
+  $('btn-sair').addEventListener('click',function(e){ e.preventDefault(); fetch('/api/master/logout',{method:'POST',credentials:'same-origin'}).then(function(){ location.reload(); }); });
+
+  function situacao(l){
+    if (l.bloqueada) return ['Bloqueada','t-bloqueada','bloqueada'];
+    if (l.gratuita) return ['Gratuita','t-gratis','ativa'];
+    if (!l.ativa) return [l.emTeste?'Teste terminou':'Vencida','t-vencida','vencida'];
+    return [l.emTeste?'Em teste · '+l.diasRestantes+' d':'Ativa · '+l.diasRestantes+' d', l.emTeste?'t-teste':'t-ativa','ativa'];
+  }
+  function acao(txt,cls,fn){ var b=el('button','btn '+(cls||''),txt); b.addEventListener('click',function(){ b.disabled=true; fn().then(carregar).catch(function(e){ if(e.message && e.message!=='401') alert(e.message); }).finally(function(){ b.disabled=false; }); }); return b; }
+
+  function render(){
+    var q=norm($('busca').value);
+    var vis=lojas.filter(function(l){ return !q || norm([l.nome,l.cidade,l.cnpj,l.responsavel,l.slug].join(' ')).indexOf(q)>=0; });
+    vis.sort(function(a,b){ return (b.pedido?1:0)-(a.pedido?1:0) || b.criadaEm.localeCompare(a.criadaEm); });
+    $('cont').textContent='('+lojas.length+')';
+    var box=$('lista'); box.textContent='';
+    if(!vis.length){ box.appendChild(el('p','dica','Nenhum supermercado.')); return; }
+    vis.forEach(function(l){
+      var s=situacao(l);
+      var c=el('div','card '+s[2]+(l.pedido?' pedido':''));
+      var topo=el('div','topo'); var h=el('h3',null,l.nome); topo.appendChild(h); topo.appendChild(el('span','tag '+s[1],s[0])); c.appendChild(topo);
+      var inf=el('div','info');
+      function linha(t){ var d=el('div',null,t); inf.appendChild(d); return d; }
+      linha(l.cidade+(l.cnpj?' · CNPJ '+fmtCnpj(l.cnpj):'')+(l.principal?' · loja principal':''));
+      if (l.responsavel){ var d=linha('Responsável: '+l.responsavel+' · '); if (l.telefone){ var a=el('a',null,fmtTel(l.telefone)); a.href='https://wa.me/55'+l.telefone; a.target='_blank'; a.rel='noopener'; d.appendChild(a); } if (l.email) d.appendChild(document.createTextNode(' · '+l.email)); }
+      linha('Cadastro: '+dataBr(l.criadaEm)+(l.venceEm?' · Vence: '+dataBr(l.venceEm):' · sem vencimento')+' · Chegadas: '+l.totalChegadas+(l.ultimaChegada?' (última '+dataHora(l.ultimaChegada)+')':''));
+      linha('Painel: /admin/'+l.slug+(l.localDefinido?'':' · ⚠️ sem localização da portaria'));
+      c.appendChild(inf);
+      if (l.pedido){ c.appendChild(el('div','ped','💰 Disse que pagou em '+dataHora(l.pedido.em)+' · Código: '+l.pedido.codigo)); }
+      if (l.pagamentos && l.pagamentos.length){ c.appendChild(el('div','dica','Liberações: '+l.pagamentos.map(function(p){ return dataBr(p.em)+' (+'+p.dias+'d'+(p.codigo?', '+p.codigo:'')+')'; }).join(' · '))); }
+      var ac=el('div','acoes');
+      if (l.venceEm){
+        ac.appendChild(acao('✅ Liberar +30 dias','',function(){ if(!confirm('Liberar +30 dias para '+l.nome+'?\nConfira se o Pix entrou.')) return Promise.reject(new Error('')); return api('/api/master/lojas/'+l.id+'/liberar',{method:'POST',body:{dias:30}}); }));
+      }
+      ac.appendChild(acao(l.bloqueada?'Desbloquear':'Bloquear','sec',function(){ if(!l.bloqueada && !confirm('Bloquear '+l.nome+'? Painel e QR param de funcionar.')) return Promise.reject(new Error('')); return api('/api/master/lojas/'+l.id+'/bloquear',{method:'POST',body:{bloquear:!l.bloqueada}}); }));
+      ac.appendChild(acao(l.venceEm?'Tornar gratuita':'Voltar a cobrar','sec',function(){ if(!confirm(l.venceEm?'Tornar '+l.nome+' gratuita (sem vencimento)?':'Voltar a cobrar '+l.nome+'? Começa um novo período de teste.')) return Promise.reject(new Error('')); return api('/api/master/lojas/'+l.id+'/gratuita',{method:'POST',body:{gratuita:!!l.venceEm}}); }));
+      ac.appendChild(acao('Nova senha','sec',function(){ var n=prompt('Nova senha para o painel de '+l.nome+' (mín. 6 caracteres):'); if(!n) return Promise.reject(new Error('')); return api('/api/master/lojas/'+l.id+'/senha',{method:'POST',body:{senha:n}}).then(function(){ alert('Senha alterada.'); }); }));
+      c.appendChild(ac); box.appendChild(c);
+    });
+  }
+  $('busca').addEventListener('input',render);
+
+  function carregar(){
+    return api('/api/master/lojas').then(function(r){
+      lojas=r.lojas; cfg=r.config; render();
+      if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#form-cfg')) preencherCfg();
+    }).catch(function(e){ if(e.message && e.message!=='401') throw e; });
+  }
+  function preencherCfg(){
+    $('c-valor').value=cfg.valor||''; $('c-nome').value=cfg.pixNome||''; $('c-teste').value=cfg.testeDias; $('c-tol').value=cfg.tolerancia;
+    $('c-contato').value=cfg.contato||''; $('c-pix').value=cfg.pixCopiaCola||'';
+  }
+  $('form-cfg').addEventListener('submit',function(e){
+    e.preventDefault();
+    api('/api/master/config',{method:'POST',body:{valor:$('c-valor').value,pixNome:$('c-nome').value,testeDias:$('c-teste').value,tolerancia:$('c-tol').value,contato:$('c-contato').value,pixCopiaCola:$('c-pix').value}})
+      .then(function(c){ cfg=c; $('msg-cfg').textContent='✅ Salvo.'; setTimeout(function(){ $('msg-cfg').textContent=''; },2500); })
+      .catch(function(err){ $('msg-cfg').textContent=err.message; });
+  });
+  $('form-codigo').addEventListener('submit',function(e){
+    e.preventDefault(); $('msg-codigo').textContent='';
+    var cod=$('codigo').value.trim(); if(!cod) return;
+    api('/api/master/liberar-codigo',{method:'POST',body:{codigo:cod}})
+      .then(function(l){ $('msg-codigo').textContent='✅ '+l.nome+' liberado até '+dataBr(l.venceEm)+'.'; $('codigo').value=''; return carregar(); })
+      .catch(function(err){ if(err.message!=='401') $('msg-codigo').textContent=err.message; });
+  });
+
+  /* ---- avisos (celular e PC) ---- */
+  function b64(s){ var p='='.repeat((4-s.length%4)%4); var r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); var a=new Uint8Array(r.length); for(var i=0;i<r.length;i++) a[i]=r.charCodeAt(i); return a; }
+  function estadoNotif(){
+    if (!('Notification' in window)) { $('pill-notif').textContent='sem suporte a avisos'; return; }
+    var ok=Notification.permission==='granted'; $('pill-notif').textContent=ok?'avisos ligados':'avisos desligados'; $('pill-notif').classList.toggle('on',ok);
+  }
+  function inscrever(pedir){
+    if (!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){ if(pedir) alert('Este navegador não suporta avisos. No iPhone, use "Adicionar à Tela de Início" primeiro.'); return Promise.resolve(); }
+    var p = pedir ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    return p.then(function(perm){
+      estadoNotif();
+      if (perm!=='granted'){ if(pedir) alert('Permissão negada. Libere as notificações para este site no navegador.'); return; }
+      return navigator.serviceWorker.register('/sw.js').then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+        return api('/api/master/push/key').then(function(k){
+          return reg.pushManager.getSubscription().then(function(sub){ return sub || reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(k.key)}); });
+        });
+      }).then(function(sub){ return api('/api/master/push/subscribe',{method:'POST',body:sub.toJSON()}); });
+    }).catch(function(e){ if(pedir && e.message!=='401') alert('Não foi possível ativar os avisos: '+e.message); });
+  }
+  $('btn-ativar').addEventListener('click',function(){ inscrever(true); });
+  $('btn-teste').addEventListener('click',function(){ api('/api/master/push/teste',{method:'POST'}).catch(function(){}); });
+
+  function iniciar(){
+    $('login').classList.add('oculto'); $('app').classList.remove('oculto');
+    estadoNotif(); carregar().then(function(){ inscrever(false); });
+    setInterval(function(){ if(!document.hidden) carregar().catch(function(){}); },20000);
+  }
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden && !$('app').classList.contains('oculto')) carregar().catch(function(){}); });
+  fetch('/api/master/lojas',{credentials:'same-origin'}).then(function(r){ if(r.ok) iniciar(); else mostrarLogin(); }).catch(mostrarLogin);
+})();
+</script>
+</body>
+</html>
