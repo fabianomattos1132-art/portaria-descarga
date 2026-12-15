@@ -100,6 +100,16 @@
     <button class="sair" id="btn-sair" type="button">Não vou esperar — vou embora</button>
     <button class="neutro oculto" id="btn-novo" type="button">Fazer novo cadastro</button>
   </section>
+
+  <!-- Instalar no celular -->
+  <section id="caixa-instalar" class="card oculto" style="margin-top:12px">
+    <div style="font-weight:700;font-size:1.05rem">📲 Instale o app no seu celular</div>
+    <p style="margin:8px 0 0;line-height:1.45;color:#374151">Da próxima vez é só tocar no ícone, <b>sem escanear o QR Code</b> e com seus dados já preenchidos.</p>
+    <p style="margin:8px 0 0;line-height:1.45;color:var(--cinza);font-size:.9rem">Mesmo instalado, o aviso de chegada só funciona quando você estiver a até <b>250 metros da guarita</b> da loja.</p>
+    <button class="primario" id="btn-instalar" type="button" style="margin-top:12px">Instalar no meu celular</button>
+    <p id="ajuda-instalar" class="oculto" style="margin:10px 0 0;line-height:1.5;font-size:.95rem"></p>
+  </section>
+  <p id="lembrados" class="oculto" style="text-align:center;font-size:.85rem;color:var(--cinza);margin:12px 0 0">Seus dados foram lembrados neste celular. <a href="#" id="limpar-dados" style="color:var(--verde2)">Limpar</a></p>
 </main>
 
 <script>
@@ -121,6 +131,41 @@
   });
   $('placa').addEventListener('input', function(e){
     e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,7);
+  });
+
+  /* ---- dados do motorista lembrados neste celular ---- */
+  var CAMPOS = ['fornecedor','motorista','telefone','placa'];
+  function lembrar(corpo){
+    try { var d = {}; CAMPOS.forEach(function(k){ d[k] = corpo[k]; }); localStorage.setItem('dadosMotorista', JSON.stringify(d)); } catch(e){}
+  }
+  function preencherLembrados(){
+    try {
+      var d = JSON.parse(localStorage.getItem('dadosMotorista') || 'null'); if (!d) return;
+      var algum = false;
+      CAMPOS.forEach(function(k){ if (typeof d[k] === 'string' && d[k] && !$(k).value) { $(k).value = d[k]; algum = true; } });
+      if (algum) $('lembrados').classList.remove('oculto');
+    } catch(e){}
+  }
+  $('limpar-dados').addEventListener('click', function(e){
+    e.preventDefault(); try { localStorage.removeItem('dadosMotorista'); } catch(x){}
+    CAMPOS.forEach(function(k){ $(k).value = ''; }); $('lembrados').classList.add('oculto');
+  });
+  preencherLembrados();
+
+  /* ---- instalar o app (ícone na tela inicial) ---- */
+  var jaInstalado = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var evInstalar = null;
+  var ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!jaInstalado) $('caixa-instalar').classList.remove('oculto');
+  window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); evInstalar = e; });
+  window.addEventListener('appinstalled', function(){ $('caixa-instalar').classList.add('oculto'); });
+  $('btn-instalar').addEventListener('click', function(){
+    var aj = $('ajuda-instalar');
+    if (evInstalar) { evInstalar.prompt(); evInstalar.userChoice.then(function(){ evInstalar = null; }); return; }
+    aj.classList.remove('oculto');
+    aj.textContent = ehIOS
+      ? 'No iPhone: toque no botão Compartilhar (quadrado com seta para cima, na barra do Safari) e depois em “Adicionar à Tela de Início”.'
+      : 'Toque no menu do navegador (⋮ ou ⋯) e escolha “Instalar app” ou “Adicionar à tela inicial”.';
   });
 
   var meuId = null, timer = null;
@@ -312,6 +357,7 @@
       .then(function(x){
         if (!x.ok) { $('erro').textContent = x.j.erro || 'Não foi possível enviar.'; return; }
         meuId = x.j.id; try { localStorage.setItem('chegadaId', meuId); localStorage.setItem('chegadaLoja', slugLoja); } catch(e){}
+        lembrar(corpo);
         aplicarStatus(x.j); acompanhar();
       })
       .catch(function(err){ $('erro').textContent = (err && err.local) ? err.message : 'Sem conexão. Verifique a internet e tente de novo.'; })

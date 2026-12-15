@@ -123,7 +123,7 @@
   <h2 style="margin:0;text-transform:none;font-size:1.3rem">🔒 Painel do faturamento</h2>
   <p id="login-loja" style="margin:6px 0 0;color:var(--cinza)"></p>
   <form id="form-login">
-    <input id="slug-in" class="oculto" type="text" placeholder="Código da loja (vazio = loja principal)" autocapitalize="none" autocomplete="off">
+    <input id="slug-in" class="oculto" type="text" inputmode="numeric" placeholder="CNPJ da loja" autocomplete="off">
     <input id="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
     <div class="erro" id="erro-login"></div>
     <button class="btn" style="width:100%" type="submit">Entrar</button>
@@ -306,7 +306,7 @@
     var slug = SLUG || $('slug-in').value.trim().toLowerCase();
     fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({senha:$('senha').value, slug:slug})})
       .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.erro||'Erro'); return j; }); })
-      .then(function(j){ try { localStorage.setItem('lojaSlug', j.slug||''); } catch(e){} entrar(); })
+      .then(function(j){ try { localStorage.setItem('lojaSlug', slug); } catch(e){} entrar(); })
       .catch(function(err){ $('erro-login').textContent = err.message; });
   });
   function sair(e){ e.preventDefault(); fetch('/api/logout',{method:'POST',credentials:'same-origin'}).then(function(){ location.reload(); }); }

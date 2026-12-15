@@ -98,7 +98,6 @@
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
       .then(function(x){
         if (!x.ok) { $('erro').textContent = x.j.erro || 'Não foi possível cadastrar.'; return; }
-        try { localStorage.setItem('lojaSlug', x.j.slug); } catch(e){}
         location.href = '/admin/' + x.j.slug;
       })
       .catch(function(){ $('erro').textContent = 'Sem conexão. Verifique a internet e tente de novo.'; })

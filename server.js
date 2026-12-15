@@ -542,8 +542,10 @@ app.post('/api/chegadas/:id/desistir', limiter(20, 10 * 60 * 1000), (req, res) =
 /* Faturamento (cada loja entra com a sua senha) */
 app.post('/api/login', limiter(10, 15 * 60 * 1000), (req, res) => {
   const b = req.body || {};
-  const l = lojaPorSlug(b.slug ? slugify(b.slug) : '');
-  if (!l) return res.status(404).json({ erro: 'Loja não encontrada. Confira o endereço do painel.' });
+  // a loja pode entrar pelo CNPJ (campo do /admin) ou pelo código do endereço (/admin/codigo)
+  const doc = String(b.slug || '').replace(/\D/g, '');
+  const l = doc.length === 14 ? db.lojas.find(x => x.cnpj === doc) : lojaPorSlug(b.slug ? slugify(b.slug) : '');
+  if (!l) return res.status(404).json({ erro: 'Loja não encontrada. Confira o CNPJ.' });
   if (!confereSenha(l, b.senha || '')) return res.status(401).json({ erro: 'Senha incorreta.' });
   cookieLoja(req, res, l);
   res.json({ ok: true, slug: l.slug });
